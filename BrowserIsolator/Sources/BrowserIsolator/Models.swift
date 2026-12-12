@@ -8,6 +8,7 @@ struct Profile: Codable, Identifiable {
     var fingerprintEnabled: Bool
     var collectorDebugEnabled: Bool
     var lastUsed: Date?
+    var lastOpened: Date?
 
     init(folder: String, displayName: String, note: String = "", fingerprintEnabled: Bool = false, collectorDebugEnabled: Bool = false, lastUsed: Date? = nil) {
         self.folder = folder
@@ -45,6 +46,7 @@ struct Profile: Codable, Identifiable {
         case fingerprintEnabled
         case collectorDebugEnabled
         case lastUsed
+        case lastOpened
     }
 
     init(from decoder: Decoder) throws {
@@ -55,6 +57,10 @@ struct Profile: Codable, Identifiable {
         fingerprintEnabled = try container.decodeIfPresent(Bool.self, forKey: .fingerprintEnabled) ?? false
         collectorDebugEnabled = try container.decodeIfPresent(Bool.self, forKey: .collectorDebugEnabled) ?? false
         lastUsed = try container.decodeIfPresent(Date.self, forKey: .lastUsed)
+        // An explicit null means this environment has no opening record yet.
+        lastOpened = container.contains(.lastOpened)
+            ? try container.decodeIfPresent(Date.self, forKey: .lastOpened)
+            : lastUsed
     }
 
     func encode(to encoder: Encoder) throws {
@@ -65,6 +71,24 @@ struct Profile: Codable, Identifiable {
         try container.encode(fingerprintEnabled, forKey: .fingerprintEnabled)
         try container.encode(collectorDebugEnabled, forKey: .collectorDebugEnabled)
         try container.encodeIfPresent(lastUsed, forKey: .lastUsed)
+        try container.encode(lastOpened, forKey: .lastOpened)
+    }
+}
+
+enum ProfileSortOrder: String {
+    case fixed
+    case recentlyOpened
+
+    func sorted(_ profiles: [Profile]) -> [Profile] {
+        profiles.sorted { lhs, rhs in
+            if self == .recentlyOpened, lhs.lastOpened != rhs.lastOpened {
+                guard let lhsDate = lhs.lastOpened else { return false }
+                guard let rhsDate = rhs.lastOpened else { return true }
+                return lhsDate > rhsDate
+            }
+            if lhs.instanceNumber == rhs.instanceNumber { return lhs.folder < rhs.folder }
+            return lhs.instanceNumber < rhs.instanceNumber
+        }
     }
 }
 

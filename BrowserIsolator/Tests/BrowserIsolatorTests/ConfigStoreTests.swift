@@ -39,6 +39,22 @@ final class ConfigStoreTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: configURL), data)
     }
 
+    func testProfileSortOrdersUseOpeningHistoryIndependentlyOfLastUse() throws {
+        let data = Data(#"{"profiles":[{"folder":"p10","lastUsed":200},{"folder":"p2","lastUsed":999,"lastOpened":100},{"folder":"p1","lastUsed":500,"lastOpened":null},{"folder":"p4","lastOpened":200}]}"#.utf8)
+        try data.write(to: configURL)
+        var config = store.load().config
+
+        XCTAssertEqual(ProfileSortOrder.fixed.sorted(config.profiles).map(\.folder), ["p1", "p2", "p4", "p10"])
+        XCTAssertEqual(ProfileSortOrder.recentlyOpened.sorted(config.profiles).map(\.folder), ["p4", "p10", "p2", "p1"])
+
+        config.profiles[0].lastUsed = Date(timeIntervalSinceReferenceDate: 1_000)
+        try store.save(config)
+        let reloaded = store.load().config.profiles
+        XCTAssertEqual(reloaded[0].lastOpened, Date(timeIntervalSinceReferenceDate: 200))
+        XCTAssertNil(reloaded[2].lastOpened)
+        XCTAssertEqual(ProfileSortOrder.recentlyOpened.sorted(reloaded).map(\.folder), ["p4", "p10", "p2", "p1"])
+    }
+
     func testDiskRecoveryKeepsCollectorOff() throws {
         try FileManager.default.createDirectory(at: profilesURL.appendingPathComponent("p7"), withIntermediateDirectories: true)
         let result = store.load()

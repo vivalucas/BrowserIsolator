@@ -556,6 +556,46 @@ private struct AddEnvironmentStyle: ViewModifier {
     }
 }
 
+private struct ProfileSortPicker: NSViewRepresentable {
+    @Binding var order: ProfileSortOrder
+    let title: String
+    let fixedTitle: String
+    let recentTitle: String
+
+    func makeCoordinator() -> Coordinator { Coordinator(order: $order) }
+
+    func makeNSView(context: Context) -> NSSegmentedControl {
+        let control = NSSegmentedControl(labels: [fixedTitle, recentTitle], trackingMode: .selectOne,
+                                         target: context.coordinator, action: #selector(Coordinator.selectOrder(_:)))
+        control.segmentDistribution = .fillEqually
+        return control
+    }
+
+    func updateNSView(_ control: NSSegmentedControl, context: Context) {
+        context.coordinator.order = $order
+        control.setAccessibilityLabel(title)
+        control.setLabel(fixedTitle, forSegment: 0)
+        control.setLabel(recentTitle, forSegment: 1)
+        control.selectedSegment = order == .fixed ? 0 : 1
+    }
+
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView: NSSegmentedControl, context: Context) -> CGSize? {
+        let intrinsicSize = nsView.intrinsicContentSize
+        return CGSize(width: proposal.width ?? intrinsicSize.width, height: intrinsicSize.height)
+    }
+
+    @MainActor
+    final class Coordinator: NSObject {
+        var order: Binding<ProfileSortOrder>
+
+        init(order: Binding<ProfileSortOrder>) { self.order = order }
+
+        @objc func selectOrder(_ control: NSSegmentedControl) {
+            order.wrappedValue = control.selectedSegment == 0 ? .fixed : .recentlyOpened
+        }
+    }
+}
+
 struct MainView: View {
     @ObservedObject var manager: BrowserManager
     @ObservedObject var l10n: Localization
@@ -572,19 +612,14 @@ struct MainView: View {
     @State private var settingsWindowController: NSWindowController?
     @AppStorage("MainSidebarWidth") private var mainSidebarWidth: Double = 280
     @AppStorage("ShowAdvancedDetails") private var showAdvancedDetails: Bool = false
+    @AppStorage("MainProfileSortOrder") private var profileSortOrder: ProfileSortOrder = .recentlyOpened
 
     private let sidebarMinWidth: CGFloat = 240
     private let sidebarMaxWidth: CGFloat = 560
     private let inspectorMinWidth: CGFloat = 300
 
-    /// 运行中的环境排在前面
     private var sortedProfiles: [Profile] {
-        let running = manager.config.profiles
-            .filter { manager.runningProfiles.contains($0.folder) || manager.stoppingProfiles.contains($0.folder) }
-        let stopped = manager.config.profiles
-            .filter { !manager.runningProfiles.contains($0.folder) && !manager.stoppingProfiles.contains($0.folder) }
-            .sorted { (manager.profileLastUsed[$0.folder] ?? .distantPast) > (manager.profileLastUsed[$1.folder] ?? .distantPast) }
-        return running + stopped
+        profileSortOrder.sorted(manager.config.profiles)
     }
 
     var body: some View {
@@ -635,86 +670,98 @@ struct MainView: View {
             let sidebarWidth = resolvedSidebarWidth(for: proxy.size.width)
 
             HStack(spacing: 0) {
-                ScrollView {
-                    if sortedProfiles.isEmpty {
-                        VStack(spacing: 16) {
-                            Spacer()
-                            Image(systemName: "macwindow.on.rectangle")
-                                .font(.system(size: 44))
-                                .foregroundStyle(.tertiary)
-                            Text(l10n.t("empty.title"))
-                                .font(.system(size: 17, weight: .medium))
-                                .foregroundStyle(.secondary)
-                            Text(l10n.t("empty.subtitle"))
-                                .font(.system(size: 14))
-                                .foregroundStyle(.tertiary)
-                            Spacer()
-                        }
-                        .frame(maxWidth: .infinity)
-                        .frame(minHeight: 360)
-                    } else {
-                        LazyVStack(spacing: 4) {
-                            ForEach(sortedProfiles) { profile in
-                                ProfileRow(
-                                    profile: profile,
-                                    isSelected: selectedProfileID == profile.folder,
-                                    isRunning: manager.runningProfiles.contains(profile.folder),
-                                    isStarting: manager.startingProfiles.contains(profile.folder),
-                                    isStopping: manager.stoppingProfiles.contains(profile.folder),
-                                    diskSize: manager.profileSizes[profile.folder],
-                                    lastUsed: manager.profileLastUsed[profile.folder],
-                                    hasError: manager.profileErrors[profile.folder] != nil,
-                                    l10n: l10n,
-                                    onToggle: {
-                                        selectedProfileID = profile.folder
-                                        if manager.runningProfiles.contains(profile.folder) {
-                                            manager.stopProfile(profile)
-                                        } else {
-                                            manager.startProfile(profile)
+                VStack(spacing: 0) {
+                    ProfileSortPicker(
+                        order: $profileSortOrder,
+                        title: l10n.t("profile.sort_order"),
+                        fixedTitle: l10n.t("profile.sort_fixed"),
+                        recentTitle: l10n.t("profile.sort_recent")
+                    )
+                    .padding(.horizontal, 10)
+                    .padding(.top, 10)
+                    .padding(.bottom, 2)
+
+                    ScrollView {
+                        if sortedProfiles.isEmpty {
+                            VStack(spacing: 16) {
+                                Spacer()
+                                Image(systemName: "macwindow.on.rectangle")
+                                    .font(.system(size: 44))
+                                    .foregroundStyle(.tertiary)
+                                Text(l10n.t("empty.title"))
+                                    .font(.system(size: 17, weight: .medium))
+                                    .foregroundStyle(.secondary)
+                                Text(l10n.t("empty.subtitle"))
+                                    .font(.system(size: 14))
+                                    .foregroundStyle(.tertiary)
+                                Spacer()
+                            }
+                            .frame(maxWidth: .infinity)
+                            .frame(minHeight: 360)
+                        } else {
+                            LazyVStack(spacing: 4) {
+                                ForEach(sortedProfiles) { profile in
+                                    ProfileRow(
+                                        profile: profile,
+                                        isSelected: selectedProfileID == profile.folder,
+                                        isRunning: manager.runningProfiles.contains(profile.folder),
+                                        isStarting: manager.startingProfiles.contains(profile.folder),
+                                        isStopping: manager.stoppingProfiles.contains(profile.folder),
+                                        diskSize: manager.profileSizes[profile.folder],
+                                        lastUsed: manager.profileLastUsed[profile.folder],
+                                        hasError: manager.profileErrors[profile.folder] != nil,
+                                        l10n: l10n,
+                                        onToggle: {
+                                            selectedProfileID = profile.folder
+                                            if manager.runningProfiles.contains(profile.folder) {
+                                                manager.stopProfile(profile)
+                                            } else {
+                                                manager.startProfile(profile)
+                                            }
+                                        },
+                                        onCardClick: {
+                                            if selectedProfileID == profile.folder,
+                                               !manager.runningProfiles.contains(profile.folder),
+                                               !manager.startingProfiles.contains(profile.folder),
+                                               !manager.stoppingProfiles.contains(profile.folder) {
+                                                manager.startProfile(profile)
+                                            } else {
+                                                selectedProfileID = profile.folder
+                                            }
                                         }
-                                    },
-                                    onCardClick: {
-                                        if selectedProfileID == profile.folder,
-                                           !manager.runningProfiles.contains(profile.folder),
+                                    )
+                                    .contentShape(Rectangle())
+                                    .contextMenu {
+                                        Button(l10n.t("context.rename")) {
+                                            renameTarget = profile
+                                            renameText = profile.displayName
+                                            showRenameSheet = true
+                                        }
+                                        if !manager.runningProfiles.contains(profile.folder),
                                            !manager.startingProfiles.contains(profile.folder),
                                            !manager.stoppingProfiles.contains(profile.folder) {
-                                            manager.startProfile(profile)
-                                        } else {
-                                            selectedProfileID = profile.folder
+                                            Button(l10n.t("context.note")) {
+                                                noteTarget = profile
+                                                noteText = profile.note
+                                                showNoteSheet = true
+                                            }
                                         }
-                                    }
-                                )
-                                .contentShape(Rectangle())
-                                .contextMenu {
-                                    Button(l10n.t("context.rename")) {
-                                        renameTarget = profile
-                                        renameText = profile.displayName
-                                        showRenameSheet = true
-                                    }
-                                    if !manager.runningProfiles.contains(profile.folder),
-                                       !manager.startingProfiles.contains(profile.folder),
-                                       !manager.stoppingProfiles.contains(profile.folder) {
-                                        Button(l10n.t("context.note")) {
-                                            noteTarget = profile
-                                            noteText = profile.note
-                                            showNoteSheet = true
-                                        }
-                                    }
-                                    if !manager.runningProfiles.contains(profile.folder),
-                                       !manager.startingProfiles.contains(profile.folder),
-                                       !manager.stoppingProfiles.contains(profile.folder) {
-                                        Divider()
-                                        Button(l10n.t("context.delete"), role: .destructive) {
-                                            showDeleteConfirm = profile
-                                            deleteConfirmText = ""
+                                        if !manager.runningProfiles.contains(profile.folder),
+                                           !manager.startingProfiles.contains(profile.folder),
+                                           !manager.stoppingProfiles.contains(profile.folder) {
+                                            Divider()
+                                            Button(l10n.t("context.delete"), role: .destructive) {
+                                                showDeleteConfirm = profile
+                                                deleteConfirmText = ""
+                                            }
                                         }
                                     }
                                 }
                             }
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 10)
+                            .animation(.default, value: sortedProfiles.map(\.folder))
                         }
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 10)
-                        .animation(.default, value: sortedProfiles.map(\.folder))
                     }
                 }
                 .frame(width: sidebarWidth)
@@ -1173,10 +1220,20 @@ struct ProfileRow: View {
 
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(spacing: 8) {
-                        Text(profileTitle(profile, l10n: l10n))
-                            .font(.system(size: 14, weight: isRunning ? .semibold : .medium))
-                            .foregroundStyle(.primary)
-                            .lineLimit(1)
+                        let title = profileTitle(profile, l10n: l10n)
+                        ViewThatFits(in: .horizontal) {
+                            Text(title).fixedSize(horizontal: true, vertical: false)
+                            HStack(spacing: 6) {
+                                Text(profile.folder.uppercased()).fixedSize()
+                                if !profile.displayName.isEmpty {
+                                    Text(profile.displayName).lineLimit(1)
+                                }
+                            }
+                        }
+                        .font(.system(size: 14, weight: isRunning ? .semibold : .medium))
+                        .foregroundStyle(.primary)
+                        .accessibilityLabel(title)
+                        .help(title)
 
                         if hasError {
                             Image(systemName: "exclamationmark.triangle.fill")

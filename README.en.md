@@ -129,7 +129,7 @@ Then reopen BrowserIsolator.
 - **Language**: use the globe menu in the toolbar or the menu bar menu
 - **Menu bar**: start, close, close all environments, change language, check updates, or open the main panel
 
-Running environments are sorted to the top. Environments with Variation Mode enabled expose their remote debugging port only in advanced details while running.
+Use **Fixed Order** or **Last Opened** at the top of the environment list. Fixed Order follows environment numbers. Last Opened puts the most recently opened environment first. The app remembers your choice. Environments with Variation Mode enabled expose their remote debugging port only in advanced details while running.
 
 ## Data Location
 

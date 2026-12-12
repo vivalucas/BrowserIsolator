@@ -197,10 +197,22 @@ class BrowserManager: ObservableObject {
             return
         }
 
-        if runningProfiles.contains(profile.folder) {
+        if let browser = processes[profile.folder], runningProfiles.contains(profile.folder) {
             if !urls.isEmpty {
                 do {
                     let process = launchProfileProcess(profile, additionalArguments: urls.map(\.absoluteString))
+                    let openedAt = Date()
+                    process.terminationHandler = { [weak self, folder = profile.folder] launcher in
+                        let delivered = launcher.terminationReason == .exit && launcher.terminationStatus == 0
+                        Task { @MainActor in
+                            guard let self, self.processes[folder] === browser else { return }
+                            if delivered {
+                                self.recordLastOpened(folder, date: openedAt)
+                            } else if let url = urls.first {
+                                self.externalLinkAlert = ExternalLinkAlert(kind: .link(url))
+                            }
+                        }
+                    }
                     try process.run()
                 } catch {
                     profileErrors[profile.folder] = error.localizedDescription
@@ -225,7 +237,7 @@ class BrowserManager: ObservableObject {
             )
             process.terminationHandler = { [weak self, folder = profile.folder] terminated in
                 Task { @MainActor in
-                    self?.handleProcessTerminated(folder, process: terminated)
+                    self?.handleProcessTerminated(folder, process: terminated, initialURL: urls.first)
                 }
             }
             try process.run()
@@ -235,7 +247,8 @@ class BrowserManager: ObservableObject {
                 debugPorts[profile.folder] = debugPort
             }
             runningProfiles.insert(profile.folder)
-            recordLastUsed(profile.folder)
+            let openedAt = Date()
+            recordLastUsed(profile.folder, date: openedAt)
 
             if let debugPort, profile.fingerprintEnabled {
                 // 启动 browser-level CDP 监听；新 tab 由 Target 事件驱动注入。
@@ -247,11 +260,12 @@ class BrowserManager: ObservableObject {
             // 启动成功，延迟移除 starting 状态，让用户能看到反馈
             Task { [weak self, profile] in
                 try? await Task.sleep(nanoseconds: 1_500_000_000)
-                guard self?.processes[profile.folder] === process else { return }
-                self?.startingProfiles.remove(profile.folder)
-                if let queuedURLs = self?.pendingExternalURLs.removeValue(forKey: profile.folder),
+                guard let self, self.processes[profile.folder] === process, process.isRunning,
+                      self.startingProfiles.remove(profile.folder) != nil else { return }
+                self.recordLastOpened(profile.folder, date: openedAt)
+                if let queuedURLs = self.pendingExternalURLs.removeValue(forKey: profile.folder),
                    !queuedURLs.isEmpty {
-                    self?.startProfile(profile, urls: queuedURLs)
+                    self.startProfile(profile, urls: queuedURLs)
                 }
             }
         } catch {
@@ -455,10 +469,14 @@ class BrowserManager: ObservableObject {
         }
     }
 
-    private func handleProcessTerminated(_ folder: String, process: Process) {
+    private func handleProcessTerminated(_ folder: String, process: Process, initialURL: URL?) {
         guard processes[folder] === process else { return }
-        startingProfiles.remove(folder)
-        if let url = pendingExternalURLs.removeValue(forKey: folder)?.first {
+        let exitedDuringStartup = startingProfiles.remove(folder) != nil
+        if exitedDuringStartup {
+            profileErrors[folder] = Localization().t("error.chrome_exited_startup")
+        }
+        let queuedURL = pendingExternalURLs.removeValue(forKey: folder)?.first
+        if let url = (exitedDuringStartup ? initialURL : nil) ?? queuedURL {
             externalLinkAlert = ExternalLinkAlert(kind: .link(url))
         }
         if let injector = fingerprintInjectors.removeValue(forKey: folder) {
@@ -601,6 +619,13 @@ class BrowserManager: ObservableObject {
             config.profiles[idx].lastUsed = date
             if saveImmediately { saveConfig() }
         }
+    }
+
+    private func recordLastOpened(_ folder: String, date: Date) {
+        guard let idx = config.profiles.firstIndex(where: { $0.folder == folder }),
+              config.profiles[idx].lastOpened.map({ $0 < date }) ?? true else { return }
+        config.profiles[idx].lastOpened = date
+        saveConfig()
     }
 
     // MARK: - 检查更新
