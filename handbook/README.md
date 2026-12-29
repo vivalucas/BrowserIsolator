@@ -38,6 +38,8 @@
 
 当前专题为 [14 本地自动化接口](14-automation.md)。`docs/windows-alignment.md` 和 `docs/release-notes-1.9.0.md` 是已有对外/专题文档，由 [12](12-references.md) 索引，不重复搬入 handbook。
 
+关联项目维护专题为 [文档归属与本机绑定](15-project-routing.md)，仅跨项目维护或换机时读取。
+
 ## 事实与文档分工
 
 代码说明当前实现，用户确认的需求说明预期。版本以 `Info.plist` 为准，依赖以 `Package.swift` 和 `Package.resolved` 为准，配置结构以 `Models.swift` 为准，端口与启动参数以纯函数和契约测试为准。
@@ -92,3 +94,7 @@ python3 handbook/tools/check_docs.py --strict-init
 ## 信息保护
 
 真实 Sparkle 私钥、Cookie、密码、浏览器数据和敏感样本不得进入仓库。示例只写变量名或假值。发现凭据泄露时说明影响并按授权轮换，不在文档中再次复制。
+
+## 跨项目文档维护
+
+涉及关联项目、共享规则或换机定位时，读 [文档归属与本机绑定](15-project-routing.md)；普通业务任务仍遵循既有阅读路线。
