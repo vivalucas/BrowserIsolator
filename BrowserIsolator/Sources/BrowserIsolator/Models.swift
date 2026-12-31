@@ -9,6 +9,9 @@ struct Profile: Codable, Identifiable {
     var collectorDebugEnabled: Bool
     var lastUsed: Date?
     var lastOpened: Date?
+    // Only old configurations lack the explicit lastOpened key. New folders
+    // have a modification date even when the profile has never been used.
+    fileprivate var needsLegacyUsageDate = false
 
     init(folder: String, displayName: String, note: String = "", fingerprintEnabled: Bool = false, collectorDebugEnabled: Bool = false, lastUsed: Date? = nil) {
         self.folder = folder
@@ -33,9 +36,9 @@ struct Profile: Codable, Identifiable {
 
     var displayText: String {
         if displayName.isEmpty {
-            return "环境\(instanceNumber)"
+            return "环境 \(instanceNumber)"
         } else {
-            return "环境\(instanceNumber) - \(displayName)"
+            return "环境 \(instanceNumber) · \(displayName)"
         }
     }
 
@@ -58,6 +61,7 @@ struct Profile: Codable, Identifiable {
         collectorDebugEnabled = try container.decodeIfPresent(Bool.self, forKey: .collectorDebugEnabled) ?? false
         lastUsed = try container.decodeIfPresent(Date.self, forKey: .lastUsed)
         // An explicit null means this environment has no opening record yet.
+        needsLegacyUsageDate = !container.contains(.lastOpened) && lastUsed == nil
         lastOpened = container.contains(.lastOpened)
             ? try container.decodeIfPresent(Date.self, forKey: .lastOpened)
             : lastUsed
@@ -233,6 +237,13 @@ class ConfigStore {
         config.profiles = config.profiles.filter { profile in
             guard profile.instanceNumber > 0 else { return false }
             return seen.insert(profile.folder).inserted
+        }
+        for index in config.profiles.indices where config.profiles[index].needsLegacyUsageDate {
+            let folder = profilesURL.appendingPathComponent(config.profiles[index].folder)
+            let values = try? folder.resourceValues(forKeys: [.isDirectoryKey, .contentModificationDateKey])
+            if values?.isDirectory == true {
+                config.profiles[index].lastUsed = values?.contentModificationDate
+            }
         }
         return config
     }

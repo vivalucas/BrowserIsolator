@@ -93,7 +93,6 @@ class BrowserManager: ObservableObject {
     private static let defaultOpenProfileFolderKey = "DefaultOpenProfileFolder"
 
     @Published var profileSizes: [String: Int64] = [:]
-    @Published var profileLastUsed: [String: Date] = [:]
     @Published var profileErrors: [String: String] = [:]
     @Published var configLoadAlert: ConfigLoadAlert?
     @Published var configSaveAlert: ConfigSaveAlert?
@@ -168,9 +167,6 @@ class BrowserManager: ObservableObject {
         self.configLoadAlert = loadResult.alert
         if let saveError = loadResult.saveError, loadResult.alert == nil {
             self.configSaveAlert = ConfigSaveAlert(message: saveError)
-        }
-        self.profileLastUsed = loadResult.config.profiles.reduce(into: [:]) { result, profile in
-            if let lastUsed = profile.lastUsed { result[profile.folder] = lastUsed }
         }
         BrowserManager.shared = self
         ensureProfileDirs()
@@ -351,14 +347,23 @@ class BrowserManager: ObservableObject {
         }
     }
 
+    nonisolated static func stopTargets(running: Set<String>, stopping: Set<String>) -> Set<String> {
+        running.subtracting(stopping)
+    }
+
+    var stopTargets: Set<String> {
+        Self.stopTargets(running: runningProfiles, stopping: stoppingProfiles)
+    }
+
     func stopAll() {
+        let stoppedFolders = stopTargets
+        guard !stoppedFolders.isEmpty else { return }
         startingProfiles.removeAll()
         pendingExternalURLs.removeAll()
         for (_, injector) in fingerprintInjectors { Task { await injector.disconnect() } }
         fingerprintInjectors.removeAll()
         debugPorts.removeAll()
-        let stoppedFolders = Array(runningProfiles)
-        let processesToStop = processes
+        let processesToStop = processes.filter { stoppedFolders.contains($0.key) }
         stoppingProfiles.formUnion(stoppedFolders)
         let runningProcesses = processesToStop.compactMap { _, process -> (Process, pid_t)? in
             process.terminationHandler = nil
@@ -377,7 +382,7 @@ class BrowserManager: ObservableObject {
                 }
             }
             let currentFolders = stoppedFolders.filter { self?.processes[$0] === processesToStop[$0] }
-            self?.finishStoppedProfiles(currentFolders)
+            self?.finishStoppedProfiles(Array(currentFolders))
         }
     }
 
@@ -528,7 +533,6 @@ class BrowserManager: ObservableObject {
             UserDefaults.standard.removeObject(forKey: Self.defaultOpenProfileFolderKey)
         }
         profileSizes.removeValue(forKey: profile.folder)
-        profileLastUsed.removeValue(forKey: profile.folder)
 
         profileErrors.removeValue(forKey: profile.folder)
         scanProfileInfo()
@@ -614,7 +618,6 @@ class BrowserManager: ObservableObject {
     }
 
     private func recordLastUsed(_ folder: String, date: Date = Date(), saveImmediately: Bool = true) {
-        profileLastUsed[folder] = date
         if let idx = config.profiles.firstIndex(where: { $0.folder == folder }) {
             config.profiles[idx].lastUsed = date
             if saveImmediately { saveConfig() }
@@ -960,7 +963,6 @@ class BrowserManager: ObservableObject {
         let generation = profileScanGeneration
         Task.detached(priority: .utility) { [weak self] in
             var sizes: [String: Int64] = [:]
-            var lastUsed: [String: Date] = [:]
 
             for folder in folders {
                 let isCurrentGeneration = await MainActor.run { [weak self] in
@@ -968,45 +970,20 @@ class BrowserManager: ObservableObject {
                 }
                 guard isCurrentGeneration == true else { return }
                 let dir = AppPaths.profilesDir.appendingPathComponent(folder)
-                let dirPath = dir.path
-                let fm = FileManager.default
-
-                if let attrs = try? fm.attributesOfItem(atPath: dirPath),
-                   let date = attrs[.modificationDate] as? Date {
-                    lastUsed[folder] = date
-                } else {
-                    lastUsed[folder] = nil
-                }
-
-                // 直接重算目录大小，不依赖 modificationDate 做不可靠的深层变更缓存
-                let size = Self.directorySize(at: dirPath)
-                sizes[folder] = size
+                sizes[folder] = Self.directorySize(at: dir.path)
             }
 
             await MainActor.run { [weak self] in
                 guard let self else { return }
                 guard self.profileScanGeneration == generation else { return }
-                for profile in self.config.profiles {
-                    if let date = profile.lastUsed {
-                        lastUsed[profile.folder] = date
-                    }
-                }
-                for (folder, date) in self.profileLastUsed {
-                    if let scanned = lastUsed[folder] {
-                        lastUsed[folder] = max(scanned, date)
-                    } else {
-                        lastUsed[folder] = date
-                    }
-                }
                 self.profileSizes = sizes
-                self.profileLastUsed = lastUsed
             }
         }
     }
 
-    private nonisolated static func directorySize(at path: String) -> Int64 {
+    nonisolated static func directorySize(at path: String) -> Int64? {
         let fm = FileManager.default
-        guard let subpaths = try? fm.subpathsOfDirectory(atPath: path) else { return 0 }
+        guard let subpaths = try? fm.subpathsOfDirectory(atPath: path) else { return nil }
         var total: Int64 = 0
         for sub in subpaths {
             let fullPath = (path as NSString).appendingPathComponent(sub)

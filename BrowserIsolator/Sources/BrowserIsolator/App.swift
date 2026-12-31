@@ -533,66 +533,21 @@ private struct NavigationMaterial: View {
     }
 }
 
+private struct WorkspaceBackground: View {
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        Color(nsColor: .windowBackgroundColor)
+            .overlay(Color.black.opacity(scheme == .dark ? 0.16 : 0.035))
+    }
+}
+
 private struct ContentSurface: ViewModifier {
     func body(content: Content) -> some View {
-        content.padding(12)
+        content.padding(16)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 12))
-            .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Color(nsColor: .separatorColor), lineWidth: 0.5))
-    }
-}
-
-private struct AddEnvironmentStyle: ViewModifier {
-    func body(content: Content) -> some View {
-        #if compiler(>=6.2)
-        if #available(macOS 26.0, *) {
-            content.buttonStyle(.glassProminent)
-        } else {
-            content.buttonStyle(.borderedProminent)
-        }
-        #else
-        content.buttonStyle(.borderedProminent)
-        #endif
-    }
-}
-
-private struct ProfileSortPicker: NSViewRepresentable {
-    @Binding var order: ProfileSortOrder
-    let title: String
-    let fixedTitle: String
-    let recentTitle: String
-
-    func makeCoordinator() -> Coordinator { Coordinator(order: $order) }
-
-    func makeNSView(context: Context) -> NSSegmentedControl {
-        let control = NSSegmentedControl(labels: [fixedTitle, recentTitle], trackingMode: .selectOne,
-                                         target: context.coordinator, action: #selector(Coordinator.selectOrder(_:)))
-        control.segmentDistribution = .fillEqually
-        return control
-    }
-
-    func updateNSView(_ control: NSSegmentedControl, context: Context) {
-        context.coordinator.order = $order
-        control.setAccessibilityLabel(title)
-        control.setLabel(fixedTitle, forSegment: 0)
-        control.setLabel(recentTitle, forSegment: 1)
-        control.selectedSegment = order == .fixed ? 0 : 1
-    }
-
-    func sizeThatFits(_ proposal: ProposedViewSize, nsView: NSSegmentedControl, context: Context) -> CGSize? {
-        let intrinsicSize = nsView.intrinsicContentSize
-        return CGSize(width: proposal.width ?? intrinsicSize.width, height: intrinsicSize.height)
-    }
-
-    @MainActor
-    final class Coordinator: NSObject {
-        var order: Binding<ProfileSortOrder>
-
-        init(order: Binding<ProfileSortOrder>) { self.order = order }
-
-        @objc func selectOrder(_ control: NSSegmentedControl) {
-            order.wrappedValue = control.selectedSegment == 0 ? .fixed : .recentlyOpened
-        }
+            .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Color.primary.opacity(0.08), lineWidth: 1))
     }
 }
 
@@ -664,189 +619,59 @@ struct MainView: View {
         return message
     }
 
-    @ViewBuilder
+    private func addProfile() {
+        let profile = manager.addProfile()
+        selectedProfileID = profile.folder
+        renameTarget = profile
+        renameText = ""
+        showRenameSheet = true
+    }
+
     private var profileList: some View {
-        GeometryReader { proxy in
-            let sidebarWidth = resolvedSidebarWidth(for: proxy.size.width)
-
-            HStack(spacing: 0) {
-                VStack(spacing: 0) {
-                    ProfileSortPicker(
-                        order: $profileSortOrder,
-                        title: l10n.t("profile.sort_order"),
-                        fixedTitle: l10n.t("profile.sort_fixed"),
-                        recentTitle: l10n.t("profile.sort_recent")
-                    )
-                    .padding(.horizontal, 10)
-                    .padding(.top, 10)
-                    .padding(.bottom, 2)
-
-                    ScrollView {
-                        if sortedProfiles.isEmpty {
-                            VStack(spacing: 16) {
-                                Spacer()
-                                Image(systemName: "macwindow.on.rectangle")
-                                    .font(.system(size: 44))
-                                    .foregroundStyle(.tertiary)
-                                Text(l10n.t("empty.title"))
-                                    .font(.system(size: 17, weight: .medium))
-                                    .foregroundStyle(.secondary)
-                                Text(l10n.t("empty.subtitle"))
-                                    .font(.system(size: 14))
-                                    .foregroundStyle(.tertiary)
-                                Spacer()
-                            }
-                            .frame(maxWidth: .infinity)
-                            .frame(minHeight: 360)
-                        } else {
-                            LazyVStack(spacing: 4) {
-                                ForEach(sortedProfiles) { profile in
-                                    ProfileRow(
-                                        profile: profile,
-                                        isSelected: selectedProfileID == profile.folder,
-                                        isRunning: manager.runningProfiles.contains(profile.folder),
-                                        isStarting: manager.startingProfiles.contains(profile.folder),
-                                        isStopping: manager.stoppingProfiles.contains(profile.folder),
-                                        diskSize: manager.profileSizes[profile.folder],
-                                        lastUsed: manager.profileLastUsed[profile.folder],
-                                        hasError: manager.profileErrors[profile.folder] != nil,
-                                        l10n: l10n,
-                                        onToggle: {
-                                            selectedProfileID = profile.folder
-                                            if manager.runningProfiles.contains(profile.folder) {
-                                                manager.stopProfile(profile)
-                                            } else {
-                                                manager.startProfile(profile)
-                                            }
-                                        },
-                                        onCardClick: {
-                                            if selectedProfileID == profile.folder,
-                                               !manager.runningProfiles.contains(profile.folder),
-                                               !manager.startingProfiles.contains(profile.folder),
-                                               !manager.stoppingProfiles.contains(profile.folder) {
-                                                manager.startProfile(profile)
-                                            } else {
-                                                selectedProfileID = profile.folder
-                                            }
-                                        }
-                                    )
-                                    .contentShape(Rectangle())
-                                    .contextMenu {
-                                        Button(l10n.t("context.rename")) {
-                                            renameTarget = profile
-                                            renameText = profile.displayName
-                                            showRenameSheet = true
-                                        }
-                                        if !manager.runningProfiles.contains(profile.folder),
-                                           !manager.startingProfiles.contains(profile.folder),
-                                           !manager.stoppingProfiles.contains(profile.folder) {
-                                            Button(l10n.t("context.note")) {
-                                                noteTarget = profile
-                                                noteText = profile.note
-                                                showNoteSheet = true
-                                            }
-                                        }
-                                        if !manager.runningProfiles.contains(profile.folder),
-                                           !manager.startingProfiles.contains(profile.folder),
-                                           !manager.stoppingProfiles.contains(profile.folder) {
-                                            Divider()
-                                            Button(l10n.t("context.delete"), role: .destructive) {
-                                                showDeleteConfirm = profile
-                                                deleteConfirmText = ""
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 10)
-                            .animation(.default, value: sortedProfiles.map(\.folder))
-                        }
+        Group {
+            if manager.config.profiles.isEmpty {
+                VStack(spacing: 16) {
+                    Image(systemName: "macwindow.on.rectangle")
+                        .font(.system(size: 42, weight: .light))
+                        .foregroundStyle(Color.accentColor)
+                    Text(l10n.t("empty.title")).font(.title2.bold())
+                    Button(action: addProfile) {
+                        Label(l10n.t("toolbar.add"), systemImage: "plus")
                     }
+                    .buttonStyle(AppActionButtonStyle(emphasis: .primary))
                 }
-                .frame(width: sidebarWidth)
-                .background(NavigationMaterial())
-
-                MainSplitDivider(
-                    currentWidth: sidebarWidth,
-                    minWidth: sidebarMinWidth,
-                    maxWidth: sidebarMaximumWidth(for: proxy.size.width),
-                    onWidthChange: { width in
-                        setSidebarWidth(width, totalWidth: proxy.size.width)
-                    }
-                )
-
-                ProfileInspectorView(
-                    profile: selectedProfile,
-                    manager: manager,
-                    l10n: l10n,
-                    showAdvancedDetails: showAdvancedDetails,
-                    onRename: { profile in
-                        renameTarget = profile
-                        renameText = profile.displayName
-                        showRenameSheet = true
-                    },
-                    onNote: { profile in
-                        noteTarget = profile
-                        noteText = profile.note
-                        showNoteSheet = true
-                    },
-                    onDelete: { profile in
-                        showDeleteConfirm = profile
-                        deleteConfirmText = ""
-                    }
-                )
-                .frame(minWidth: inspectorMinWidth, maxWidth: .infinity)
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .onAppear {
-                clampStoredSidebarWidth(for: proxy.size.width)
-            }
-            .onChange(of: proxy.size.width) { newWidth in
-                clampStoredSidebarWidth(for: newWidth)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(WorkspaceBackground())
+            } else {
+                profileSplitView
             }
         }
         .navigationTitle(l10n.t("app.name"))
         .onAppear { ensureSelection() }
         .onChange(of: manager.config.profiles.map(\.folder)) { _ in ensureSelection() }
         .toolbar {
-            ToolbarItem(placement: .primaryAction) {
-                Button {
-                    let profile = manager.addProfile()
-                    selectedProfileID = profile.folder
-                    renameTarget = profile
-                    renameText = ""
-                    showRenameSheet = true
-                } label: {
+            ToolbarItemGroup(placement: .primaryAction) {
+                Button(action: addProfile) {
                     Label(l10n.t("toolbar.add"), systemImage: "plus")
-                        .labelStyle(.titleAndIcon)
+                        .foregroundStyle(Color.accentColor)
                 }
-                .modifier(AddEnvironmentStyle())
+                .help(l10n.t("toolbar.add"))
                 .keyboardShortcut("n", modifiers: .command)
-            }
 
-            ToolbarItem(placement: .primaryAction) {
-                Button {
-                    openSettingsWindow()
-                } label: {
+                Button(action: openSettingsWindow) {
                     Label(l10n.t("settings.title"), systemImage: "gearshape")
-                        .labelStyle(.titleAndIcon)
                 }
-                .buttonStyle(.bordered)
-            }
+                .help(l10n.t("settings.title"))
+                .keyboardShortcut(",", modifiers: .command)
 
-            ToolbarItem(placement: .primaryAction) {
                 Button(role: .destructive) {
                     manager.stopAll()
                 } label: {
-                    ToolbarSemanticLabel(
-                        title: l10n.t("toolbar.stop_all"),
-                        systemImage: "stop.fill",
-                        kind: .destructive
-                    )
+                    Label(l10n.t("toolbar.stop_all"), systemImage: "stop.circle")
+                        .foregroundStyle(manager.stopTargets.isEmpty ? Color.secondary : .red)
                 }
-                .disabled(manager.runningProfiles.isEmpty && manager.stoppingProfiles.isEmpty)
-                .buttonStyle(ToolbarSemanticButtonStyle(kind: .destructive))
+                .help(l10n.t("toolbar.stop_all"))
+                .disabled(manager.stopTargets.isEmpty)
             }
         }
         .sheet(isPresented: $showRenameSheet) {
@@ -912,7 +737,7 @@ struct MainView: View {
                 Text(l10n.format(
                     "delete.message",
                     profileTitle(p, l10n: l10n),
-                    ProfileRow.sizeFormatter.string(fromByteCount: manager.profileSizes[p.folder] ?? 0),
+                    ProfileRow.sizeText(manager.profileSizes[p.folder], l10n: l10n),
                     deleteConfirmationKeyword
                 ))
             }
@@ -922,6 +747,141 @@ struct MainView: View {
     private var selectedProfile: Profile? {
         guard let selectedProfileID else { return sortedProfiles.first }
         return manager.config.profiles.first { $0.folder == selectedProfileID } ?? sortedProfiles.first
+    }
+
+    private var profileSplitView: some View {
+        GeometryReader { proxy in
+            let sidebarWidth = resolvedSidebarWidth(for: proxy.size.width)
+
+            HStack(spacing: 0) {
+                VStack(spacing: 0) {
+                    HStack {
+                        Text(l10n.profileCount(manager.config.profiles.count))
+                            .font(.system(size: 13, weight: .semibold))
+                        Spacer()
+                        Menu {
+                            Picker(l10n.t("profile.sort_order"), selection: $profileSortOrder) {
+                                Text(l10n.t("profile.sort_fixed")).tag(ProfileSortOrder.fixed)
+                                Text(l10n.t("profile.sort_recent")).tag(ProfileSortOrder.recentlyOpened)
+                            }
+                            .pickerStyle(.inline)
+                        } label: {
+                            Label(l10n.t(profileSortOrder == .fixed ? "profile.sort_fixed" : "profile.sort_recent"),
+                                  systemImage: "arrow.up.arrow.down")
+                                .labelStyle(.titleAndIcon)
+                        }
+                        .menuStyle(.borderlessButton)
+                        .fixedSize()
+                        .font(.system(size: 12))
+                        .foregroundStyle(.secondary)
+                        .help(l10n.t("profile.sort_order"))
+                    }
+                    .padding(.horizontal, 18)
+                    .padding(.top, 12)
+                    .padding(.bottom, 4)
+
+                    ScrollView {
+                        LazyVStack(spacing: 4) {
+                            ForEach(sortedProfiles) { profile in
+                                ProfileRow(
+                                    profile: profile,
+                                    isSelected: selectedProfileID == profile.folder,
+                                    isRunning: manager.runningProfiles.contains(profile.folder),
+                                    isStarting: manager.startingProfiles.contains(profile.folder),
+                                    isStopping: manager.stoppingProfiles.contains(profile.folder),
+                                    hasError: manager.profileErrors[profile.folder] != nil,
+                                    l10n: l10n,
+                                    onToggle: {
+                                        selectedProfileID = profile.folder
+                                        if manager.runningProfiles.contains(profile.folder) {
+                                            manager.stopProfile(profile)
+                                        } else {
+                                            manager.startProfile(profile)
+                                        }
+                                    },
+                                    onCardClick: {
+                                        if selectedProfileID == profile.folder,
+                                           !manager.runningProfiles.contains(profile.folder),
+                                           !manager.startingProfiles.contains(profile.folder),
+                                           !manager.stoppingProfiles.contains(profile.folder) {
+                                            manager.startProfile(profile)
+                                        } else {
+                                            selectedProfileID = profile.folder
+                                        }
+                                    }
+                                )
+                                .contentShape(Rectangle())
+                                .contextMenu {
+                                    Button(l10n.t("context.rename")) {
+                                        renameTarget = profile
+                                        renameText = profile.displayName
+                                        showRenameSheet = true
+                                    }
+                                    Button(l10n.t("context.note")) {
+                                        noteTarget = profile
+                                        noteText = profile.note
+                                        showNoteSheet = true
+                                    }
+                                    if !manager.runningProfiles.contains(profile.folder),
+                                       !manager.startingProfiles.contains(profile.folder),
+                                       !manager.stoppingProfiles.contains(profile.folder) {
+                                        Divider()
+                                        Button(l10n.t("context.delete"), role: .destructive) {
+                                            showDeleteConfirm = profile
+                                            deleteConfirmText = ""
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 10)
+                        .animation(.default, value: sortedProfiles.map(\.folder))
+                    }
+                }
+                .frame(width: sidebarWidth)
+                .background(NavigationMaterial())
+
+                MainSplitDivider(
+                    currentWidth: sidebarWidth,
+                    minWidth: sidebarMinWidth,
+                    maxWidth: sidebarMaximumWidth(for: proxy.size.width),
+                    onWidthChange: { width in
+                        setSidebarWidth(width, totalWidth: proxy.size.width)
+                    }
+                )
+
+                ProfileInspectorView(
+                    profile: selectedProfile,
+                    availableWidth: proxy.size.width - sidebarWidth,
+                    manager: manager,
+                    l10n: l10n,
+                    showAdvancedDetails: showAdvancedDetails,
+                    onRename: { profile in
+                        renameTarget = profile
+                        renameText = profile.displayName
+                        showRenameSheet = true
+                    },
+                    onNote: { profile in
+                        noteTarget = profile
+                        noteText = profile.note
+                        showNoteSheet = true
+                    },
+                    onDelete: { profile in
+                        showDeleteConfirm = profile
+                        deleteConfirmText = ""
+                    }
+                )
+                .frame(minWidth: inspectorMinWidth, maxWidth: .infinity)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .onAppear {
+                clampStoredSidebarWidth(for: proxy.size.width)
+            }
+            .onChange(of: proxy.size.width) { newWidth in
+                clampStoredSidebarWidth(for: newWidth)
+            }
+        }
     }
 
     private func ensureSelection() {
@@ -961,8 +921,8 @@ struct MainView: View {
         }
 
         let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 680, height: 720),
-            styleMask: [.titled, .closable, .fullSizeContentView],
+            contentRect: NSRect(x: 0, y: 0, width: 660, height: 530),
+            styleMask: [.titled, .closable],
             backing: .buffered,
             defer: false
         )
@@ -970,24 +930,15 @@ struct MainView: View {
             manager: manager,
             l10n: l10n,
             updater: updater,
-            showAdvancedDetails: $showAdvancedDetails,
-            onClose: { [weak window] in
-                window?.close()
-            }
+            showAdvancedDetails: $showAdvancedDetails
         )
         window.contentView = NSHostingView(rootView: rootView)
         window.identifier = .browserIsolatorSettingsWindow
         window.title = l10n.t("settings.title")
-        window.titleVisibility = .hidden
-        window.titlebarAppearsTransparent = true
-        window.isMovableByWindowBackground = true
         window.isReleasedWhenClosed = false
         applyAppAppearance(AppAppearance(rawValue: UserDefaults.standard.string(forKey: "AppAppearance") ?? "") ?? .system)
         window.appearance = NSApp.appearance
         window.contentView?.appearance = NSApp.appearance
-        window.standardWindowButton(.closeButton)?.isHidden = true
-        window.standardWindowButton(.miniaturizeButton)?.isHidden = true
-        window.standardWindowButton(.zoomButton)?.isHidden = true
         window.center()
 
         let controller = NSWindowController(window: window)
@@ -995,41 +946,6 @@ struct MainView: View {
         controller.showWindow(nil)
         NSApp.activate(ignoringOtherApps: true)
         window.makeKeyAndOrderFront(nil)
-    }
-}
-
-private struct ToolbarSemanticLabel: View {
-    let title: String
-    let systemImage: String
-    let kind: ToolbarSemanticButtonStyle.Kind
-    @Environment(\.isEnabled) private var isEnabled
-
-    var body: some View {
-        HStack(spacing: 5) {
-            Image(systemName: systemImage)
-                .symbolRenderingMode(.monochrome)
-                .foregroundStyle(iconColor)
-            Text(title)
-                .foregroundStyle(textColor)
-        }
-    }
-
-    private var iconColor: Color {
-        guard isEnabled else { return disabledColor }
-        switch kind {
-        case .primary:
-            return Color(nsColor: .systemTeal)
-        case .destructive:
-            return Color(nsColor: .systemRed)
-        }
-    }
-
-    private var textColor: Color {
-        isEnabled ? Color.primary : disabledColor
-    }
-
-    private var disabledColor: Color {
-        Color(nsColor: .disabledControlTextColor)
     }
 }
 
@@ -1083,59 +999,6 @@ private struct MainSplitDivider: View {
     }
 }
 
-private struct ToolbarSemanticButtonStyle: ButtonStyle {
-    enum Kind {
-        case primary
-        case destructive
-    }
-
-    let kind: Kind
-    @Environment(\.isEnabled) private var isEnabled
-    private let cornerRadius: CGFloat = 6
-
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .font(.system(size: 12, weight: .semibold))
-            .padding(.horizontal, 10)
-            .padding(.vertical, 5)
-            .frame(minHeight: DesktopControlMetrics.compactHeight)
-            .background {
-                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                    .fill(backgroundColor(isPressed: configuration.isPressed))
-                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                    .strokeBorder(borderColor, lineWidth: 1)
-            }
-            .contentShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
-    }
-
-    private var enabledColor: Color {
-        switch kind {
-        case .primary:
-            return Color(nsColor: .systemTeal)
-        case .destructive:
-            return Color(nsColor: .systemRed)
-        }
-    }
-
-    private var disabledColor: Color {
-        Color(nsColor: .disabledControlTextColor)
-    }
-
-    private func backgroundColor(isPressed: Bool) -> Color {
-        guard isEnabled else {
-            return Color(nsColor: .controlBackgroundColor).opacity(0.5)
-        }
-        return Color(nsColor: .controlBackgroundColor).opacity(isPressed ? 0.72 : 0.46)
-    }
-
-    private var borderColor: Color {
-        guard isEnabled else {
-            return disabledColor.opacity(0.18)
-        }
-        return enabledColor.opacity(0.82)
-    }
-}
-
 @MainActor
 private func profileTitle(_ profile: Profile, l10n: Localization) -> String {
     if profile.displayName.isEmpty {
@@ -1169,27 +1032,26 @@ struct ProfileRow: View {
     let isRunning: Bool
     let isStarting: Bool
     let isStopping: Bool
-    let diskSize: Int64?
-    let lastUsed: Date?
     let hasError: Bool
     @ObservedObject var l10n: Localization
     let onToggle: () -> Void
     let onCardClick: () -> Void
+    @Environment(\.colorScheme) private var scheme
 
-    static let sizeFormatter: ByteCountFormatter = {
+    static func sizeText(_ bytes: Int64?, l10n: Localization) -> String {
+        guard let bytes else { return l10n.t("settings.unknown") }
+        return sizeFormatter.string(fromByteCount: bytes)
+    }
+
+    private static let sizeFormatter: ByteCountFormatter = {
         let f = ByteCountFormatter()
         f.allowedUnits = [.useGB, .useMB]
         f.countStyle = .file
         return f
     }()
 
-    private var sizeText: String? {
-        guard let size = diskSize, size > 0 else { return nil }
-        return Self.sizeFormatter.string(fromByteCount: size)
-    }
-
     private var lastUsedText: String? {
-        formatLastUsed(lastUsed, l10n: l10n)
+        formatLastUsed(profile.lastUsed, l10n: l10n)
     }
 
     private var statusText: String {
@@ -1206,65 +1068,49 @@ struct ProfileRow: View {
         return .secondary
     }
 
-    private var selectionTint: Color {
-        Color(nsColor: .controlAccentColor)
-    }
-
     var body: some View {
-        HStack(spacing: 12) {
+        let title = profileTitle(profile, l10n: l10n)
+        HStack(spacing: 8) {
             Button(action: onCardClick) {
-            HStack(spacing: 12) {
-                Circle()
-                    .fill(statusColor)
-                    .frame(width: 8, height: 8)
-
-                VStack(alignment: .leading, spacing: 4) {
-                    HStack(spacing: 8) {
-                        let title = profileTitle(profile, l10n: l10n)
-                        ViewThatFits(in: .horizontal) {
-                            Text(title).fixedSize(horizontal: true, vertical: false)
-                            HStack(spacing: 6) {
-                                Text(profile.folder.uppercased()).fixedSize()
-                                if !profile.displayName.isEmpty {
-                                    Text(profile.displayName).lineLimit(1)
-                                }
-                            }
-                        }
-                        .font(.system(size: 14, weight: isRunning ? .semibold : .medium))
-                        .foregroundStyle(.primary)
-                        .accessibilityLabel(title)
-                        .help(title)
-
+                VStack(alignment: .leading, spacing: 5) {
+                    let number = l10n.format("profile.default_name", profile.instanceNumber)
+                    HStack(spacing: 6) {
+                        Text(profile.displayName.isEmpty ? l10n.t("profile.untitled") : profile.displayName)
+                            .font(.system(size: 14, weight: .medium))
+                            .lineLimit(1)
                         if hasError {
                             Image(systemName: "exclamationmark.triangle.fill")
-                                .font(.system(size: 11))
                                 .foregroundStyle(.red)
                         }
                     }
-
-                    FlowMetaRow {
-                        Text(statusText)
-                            .foregroundStyle(statusColor)
-                        if let t = lastUsedText {
-                            MetaItem(systemImage: "clock", text: t)
-                        }
-                        if let s = sizeText {
-                            MetaItem(systemImage: "internaldrive", text: s)
+                    HStack(spacing: 6) {
+                        Text(number).monospacedDigit().fixedSize()
+                        Circle().fill(statusColor).frame(width: 5, height: 5)
+                        Text(statusText).fixedSize()
+                        if let date = lastUsedText {
+                            ViewThatFits(in: .horizontal) {
+                                Text("·  " + date).fixedSize()
+                                Color.clear.frame(width: 0, height: 1)
+                            }
                         }
                     }
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
                 }
-
-                Spacer(minLength: 10)
-            }
-            .contentShape(Rectangle())
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .help(title)
             .accessibilityElement(children: .combine)
+            .accessibilityLabel(title + ", " + statusText)
+            .accessibilityValue(hasError ? l10n.t("inspector.error") : "")
+            .accessibilityAddTraits(isSelected ? .isSelected : [])
 
             if isStarting || isStopping {
                 ProgressView()
                     .controlSize(.small)
-                    .frame(width: 20, height: 20)
+                    .frame(width: 28, height: 28)
             } else if isRunning {
                 Button(role: .destructive, action: onToggle) {
                     Image(systemName: "stop.fill")
@@ -1272,7 +1118,7 @@ struct ProfileRow: View {
                 .buttonStyle(ProfileRowActionButtonStyle(kind: .stop))
                 .controlSize(.small)
                 .help(l10n.t("common.close"))
-        .accessibilityLabel(l10n.t("common.close"))
+                .accessibilityLabel(l10n.t("common.close"))
             } else {
                 Button(action: onToggle) {
                     Image(systemName: "play.fill")
@@ -1286,12 +1132,14 @@ struct ProfileRow: View {
         .padding(.vertical, 8)
         .padding(.horizontal, 10)
         .background {
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .fill(isSelected ? selectionTint.opacity(0.13) : Color.clear)
-        }
-        .overlay {
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .stroke(isSelected ? selectionTint.opacity(0.28) : Color.clear, lineWidth: 1)
+            if isSelected {
+                RoundedRectangle(cornerRadius: 11)
+                    .fill(scheme == .dark ? Color.accentColor.opacity(0.2) : Color(nsColor: .controlBackgroundColor))
+                    .shadow(color: .black.opacity(0.07), radius: 3, y: 1)
+                    .overlay(alignment: .leading) {
+                        Capsule().fill(Color.accentColor).frame(width: 3, height: 23)
+                    }
+            }
         }
         .animation(.easeInOut(duration: 0.12), value: isSelected)
     }
@@ -1303,49 +1151,18 @@ private struct ProfileRowActionButtonStyle: ButtonStyle {
         case stop
     }
 
-    @Environment(\.isEnabled) private var isEnabled
     let kind: Kind
+    @State private var hovered = false
 
     func makeBody(configuration: Configuration) -> some View {
+        let tint: Color = kind == .stop ? .red : .accentColor
         configuration.label
-            .font(.system(size: 11, weight: .semibold))
+            .font(.system(size: 12, weight: .medium))
             .frame(width: DesktopControlMetrics.compactHeight, height: DesktopControlMetrics.compactHeight)
-            .foregroundStyle(foregroundColor)
-            .background {
-                RoundedRectangle(cornerRadius: 6, style: .continuous)
-                    .fill(backgroundColor(isPressed: configuration.isPressed))
-                RoundedRectangle(cornerRadius: 6, style: .continuous)
-                    .strokeBorder(borderColor, lineWidth: 1)
-            }
-            .opacity(isEnabled ? 1 : 0.5)
-            .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
-    }
-
-    private var foregroundColor: Color {
-        switch kind {
-        case .start:
-            return .white
-        case .stop:
-            return .red
-        }
-    }
-
-    private var borderColor: Color {
-        switch kind {
-        case .start:
-            return Color.accentColor.opacity(0.0)
-        case .stop:
-            return Color.primary.opacity(0.10)
-        }
-    }
-
-    private func backgroundColor(isPressed: Bool) -> Color {
-        switch kind {
-        case .start:
-            return Color.accentColor.opacity(isPressed ? 0.74 : 0.92)
-        case .stop:
-            return Color(nsColor: .controlBackgroundColor).opacity(isPressed ? 0.95 : 0.72)
-        }
+            .foregroundStyle(kind == .stop || hovered ? tint : tint.opacity(0.82))
+            .background(tint.opacity(configuration.isPressed ? 0.25 : hovered ? 0.16 : 0.07), in: Circle())
+            .contentShape(Circle())
+            .onHover { hovered = $0 }
     }
 }
 
@@ -1353,6 +1170,7 @@ private struct ProfileRowActionButtonStyle: ButtonStyle {
 
 struct ProfileInspectorView: View {
     let profile: Profile?
+    let availableWidth: CGFloat
     @ObservedObject var manager: BrowserManager
     @ObservedObject var l10n: Localization
     let showAdvancedDetails: Bool
@@ -1379,46 +1197,49 @@ struct ProfileInspectorView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
-        .background(Color(nsColor: .windowBackgroundColor))
+        .background(WorkspaceBackground())
     }
 
     @ViewBuilder
     private func inspector(for profile: Profile) -> some View {
+        let showArtwork = availableWidth >= 580
         ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
-                VStack(alignment: .leading, spacing: 8) {
-                    HStack(alignment: .top) {
-                        VStack(alignment: .leading, spacing: 5) {
-                            Text(profileTitle(profile, l10n: l10n))
-                                .font(.system(size: 20, weight: .semibold))
-                                .fixedSize(horizontal: false, vertical: true)
-                            Label(statusText(for: profile), systemImage: "circle.fill")
-                                .font(.system(size: 12, weight: .medium))
-                                .foregroundStyle(statusColor(for: profile))
-                        }
-                        Spacer()
+            VStack(alignment: .leading, spacing: 16) {
+                VStack(alignment: .leading, spacing: 12) {
+                    let number = l10n.format("profile.default_name", profile.instanceNumber)
+                    HStack(spacing: 10) {
+                        Text(number).foregroundStyle(.secondary)
+                        Circle().fill(statusColor(for: profile)).frame(width: 7, height: 7)
+                        Text(statusText(for: profile))
                     }
-
+                    .font(.system(size: 13, weight: .medium))
+                    Text(profile.displayName.isEmpty ? l10n.t("profile.untitled") : profile.displayName)
+                        .font(.system(size: 24, weight: .semibold))
+                        .fixedSize(horizontal: false, vertical: true)
+                        .textSelection(.enabled)
+                    if !profile.note.isEmpty {
+                        Text(profile.note)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .textSelection(.enabled)
+                    }
                     ViewThatFits(in: .horizontal) {
                         HStack(spacing: 8) {
                             primaryAction(for: profile)
                             editActions(for: profile)
                         }
-                        VStack(alignment: .leading, spacing: 10) {
+                        VStack(alignment: .leading, spacing: 8) {
                             primaryAction(for: profile)
                             editActions(for: profile)
                         }
                     }
                     .buttonStyle(AppActionButtonStyle())
-
-                    if !profile.note.isEmpty {
-                        Text(profile.note)
-                            .font(.system(size: 12))
-                            .foregroundStyle(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .textSelection(.enabled)
-                    }
+                    .padding(.top, 6)
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.trailing, showArtwork ? 144 : 0)
+                .padding(20)
+                .background(ProfileBanner(showArtwork: showArtwork))
 
                 if let error = manager.profileErrors[profile.folder] {
                     VStack(alignment: .leading, spacing: 10) {
@@ -1437,22 +1258,49 @@ struct ProfileInspectorView: View {
                         .buttonStyle(AppActionButtonStyle())
                     }
                     .padding(12)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                     .background(Color.red.opacity(0.08))
                     .clipShape(RoundedRectangle(cornerRadius: 8))
                 }
 
-                InspectorSection(title: l10n.t("inspector.basic")) {
-                    DetailLine(label: l10n.t("inspector.last_used"), value: lastUsedText(for: profile) ?? "-")
-                    DetailLine(label: l10n.t("details.run_mode"), value: runModeText(for: profile))
-                    DetailLine(label: l10n.t("details.folder"), value: profile.folder)
-                    DetailLine(label: l10n.t("details.profile_path"), value: profilePath(profile).path)
-                    if let size = manager.profileSizes[profile.folder] {
-                        DetailLine(label: l10n.t("settings.data"), value: ProfileRow.sizeFormatter.string(fromByteCount: size))
+                let size = ProfileRow.sizeText(manager.profileSizes[profile.folder], l10n: l10n)
+                let columns = availableWidth < 410 ? 1 : 3
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10, alignment: .topLeading), count: columns), spacing: 16) {
+                    ProfileMetric(icon: "clock", tint: .blue, label: l10n.t("inspector.last_used"),
+                                  value: lastUsedText(for: profile) ?? "—")
+                    ProfileMetric(icon: "slider.horizontal.3", tint: .indigo, label: l10n.t("details.run_mode"),
+                                  value: runModeText(for: profile))
+                    ProfileMetric(icon: "internaldrive", tint: .teal, label: l10n.t("details.size"),
+                                  value: size)
+                }
+                .modifier(ContentSurface())
+
+                InspectorSection(title: l10n.t("details.folder") + " · " + profile.folder, icon: "folder") {
+                    Text(profilePath(profile).path)
+                        .font(.system(size: 12, design: .monospaced))
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .textSelection(.enabled)
+                        .accessibilityLabel(l10n.t("details.profile_path"))
+                        .accessibilityValue(profilePath(profile).path)
+                    Divider()
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 20) {
+                            profilePathActions(for: profile)
+                            Spacer(minLength: 8)
+                            deleteAction(for: profile)
+                        }
+                        VStack(alignment: .leading, spacing: 12) {
+                            profilePathActions(for: profile)
+                            deleteAction(for: profile)
+                        }
                     }
+                    .buttonStyle(.link)
+                    .font(.system(size: 13))
                 }
 
                 if showAdvancedDetails {
-                    InspectorSection(title: l10n.t("inspector.advanced")) {
+                    InspectorSection(title: l10n.t("inspector.advanced"), icon: "cpu") {
                         if profile.fingerprintEnabled {
                             let values = fingerprintValues(for: profile)
                             DetailLine(label: l10n.t("details.cpu"), value: "\(values.cores)")
@@ -1465,44 +1313,41 @@ struct ProfileInspectorView: View {
                         DetailLine(label: l10n.t("details.browser_path"), value: manager.chromiumExePath)
                     }
                 }
-
-                InspectorSection(title: l10n.t("inspector.actions")) {
-                    VStack(alignment: .leading, spacing: 8) {
-                        ViewThatFits(in: .horizontal) {
-                            HStack(spacing: 12) { profilePathActions(for: profile) }
-                            VStack(alignment: .leading, spacing: 12) { profilePathActions(for: profile) }
-                        }
-                        Button(role: .destructive) {
-                            onDelete(profile)
-                        } label: {
-                            Label(l10n.t("common.delete"), systemImage: "trash")
-                        }
-                        .disabled(isRunning(profile) || isStarting(profile) || isStopping(profile))
-                    }
-                    .buttonStyle(AppActionButtonStyle(width: .column))
-                }
             }
-            .padding(16)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(20)
+            .frame(maxWidth: 780, alignment: .leading)
+            .frame(maxWidth: .infinity)
         }
+    }
+
+    private func deleteAction(for profile: Profile) -> some View {
+        let locked = isRunning(profile) || isStarting(profile) || isStopping(profile)
+        return Button(role: .destructive) {
+            onDelete(profile)
+        } label: {
+            Label(l10n.t("common.delete"), systemImage: "trash")
+                .foregroundStyle(locked ? Color.secondary : .red)
+        }
+        .buttonStyle(.borderless)
+        .disabled(locked)
     }
 
     private func profilePathActions(for profile: Profile) -> some View {
         Group {
-            Button(l10n.t("inspector.open_profile_folder")) {
+            Button {
                 NSWorkspace.shared.open(profilePath(profile))
-            }
-            Button(l10n.t("inspector.copy_profile_path")) {
+            } label: { Label(l10n.t("inspector.open_profile_folder"), systemImage: "folder") }
+            Button {
                 NSPasteboard.general.clearContents()
                 NSPasteboard.general.setString(profilePath(profile).path, forType: .string)
-            }
+            } label: { Label(l10n.t("inspector.copy_profile_path"), systemImage: "doc.on.doc") }
         }
     }
 
     private func editActions(for profile: Profile) -> some View {
         HStack(spacing: 8) {
-            Button(l10n.t("context.rename")) { onRename(profile) }
-            Button(l10n.t("context.note")) { onNote(profile) }
+            Button { onRename(profile) } label: { Label(l10n.t("context.rename"), systemImage: "pencil") }
+            Button { onNote(profile) } label: { Label(l10n.t("context.note"), systemImage: "note.text") }
         }
     }
 
@@ -1554,7 +1399,7 @@ struct ProfileInspectorView: View {
     }
 
     private func lastUsedText(for profile: Profile) -> String? {
-        formatLastUsed(manager.profileLastUsed[profile.folder], l10n: l10n)
+        formatLastUsed(profile.lastUsed, l10n: l10n)
     }
 
     private func profilePath(_ profile: Profile) -> URL {
@@ -1578,53 +1423,16 @@ struct ProfileInspectorView: View {
 
 struct InspectorSection<Content: View>: View {
     let title: String
-    let content: Content
-
-    init(title: String, @ViewBuilder content: () -> Content) {
-        self.title = title
-        self.content = content()
-    }
+    let icon: String
+    @ViewBuilder let content: Content
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(title)
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(.secondary)
+        VStack(alignment: .leading, spacing: 12) {
+            Label(title, systemImage: icon)
+                .font(.headline)
             content
         }
         .modifier(ContentSurface())
-    }
-}
-
-struct FlowMetaRow<Content: View>: View {
-    let content: Content
-
-    init(@ViewBuilder content: () -> Content) {
-        self.content = content()
-    }
-
-    var body: some View {
-        HStack(spacing: 10) {
-            content
-        }
-        .font(.system(size: 12))
-        .foregroundStyle(.secondary)
-        .lineLimit(1)
-    }
-}
-
-struct MetaItem: View {
-    let systemImage: String
-    let text: String
-
-    var body: some View {
-        HStack(spacing: 4) {
-            Image(systemName: systemImage)
-                .font(.system(size: 11, weight: .medium))
-                .foregroundStyle(.tertiary)
-            Text(text)
-                .monospacedDigit()
-        }
     }
 }
 
@@ -1679,7 +1487,7 @@ struct RenameSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 20) {
-            Text(l10n.t("rename.title")).font(.headline)
+            Label(l10n.t("rename.title"), systemImage: "pencil").font(.title3.bold())
 
             VStack(alignment: .leading, spacing: 6) {
                 Text(l10n.t("rename.hint"))
@@ -1703,7 +1511,7 @@ struct RenameSheet: View {
         }
         .padding(24)
         .buttonStyle(AppActionButtonStyle())
-        .frame(width: 380)
+        .frame(width: 420)
         .onAppear { isFocused = true }
     }
 }
@@ -1721,7 +1529,7 @@ struct ProfileTextSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 20) {
-            Text(title).font(.headline)
+            Label(title, systemImage: "note.text").font(.title3.bold())
 
             VStack(alignment: .leading, spacing: 6) {
                 Text(hint)
@@ -1749,7 +1557,7 @@ struct ProfileTextSheet: View {
         }
         .padding(24)
         .buttonStyle(AppActionButtonStyle())
-        .frame(width: 380)
+        .frame(width: 420)
         .onAppear {
             isFocused = true
             if let maxLength, text.count > maxLength {
@@ -1773,7 +1581,7 @@ struct MenuBarView: View {
     private var stoppedProfiles: [Profile] {
         manager.config.profiles
             .filter { !manager.runningProfiles.contains($0.folder) && !manager.stoppingProfiles.contains($0.folder) }
-            .sorted { (manager.profileLastUsed[$0.folder] ?? .distantPast) > (manager.profileLastUsed[$1.folder] ?? .distantPast) }
+            .sorted { ($0.lastUsed ?? .distantPast) > ($1.lastUsed ?? .distantPast) }
     }
 
     var body: some View {
@@ -1785,6 +1593,7 @@ struct MenuBarView: View {
                     } label: {
                         Label(profileTitle(profile, l10n: l10n), systemImage: "stop.fill")
                     }
+                    .disabled(manager.stoppingProfiles.contains(profile.folder))
                 }
                 Button(l10n.t("menu.close_all_quit")) {
                     manager.stopAllThenQuit()
@@ -1802,7 +1611,7 @@ struct MenuBarView: View {
 
             Divider()
             Button(l10n.t("toolbar.stop_all")) { manager.stopAll() }
-                .disabled(manager.runningProfiles.isEmpty && manager.stoppingProfiles.isEmpty)
+                .disabled(manager.stopTargets.isEmpty)
 
             Divider()
             Button(l10n.t("menu.open_panel")) {
@@ -1853,7 +1662,7 @@ struct MenuBarView: View {
                 NSApp.terminate(nil)
             }
         } message: {
-            Text(l10n.format("quit.message", manager.runningProfiles.count))
+            Text(manager.runningProfiles.count == 1 ? l10n.t("quit.single") : l10n.format("quit.message", manager.runningProfiles.count))
         }
         .externalLinkAlert(manager: manager, l10n: l10n)
     }
@@ -1905,8 +1714,20 @@ struct SettingsView: View {
     @ObservedObject var l10n: Localization
     @ObservedObject var updater: SparkleUpdater
     @Binding var showAdvancedDetails: Bool
-    let onClose: (() -> Void)?
-    @Environment(\.dismiss) private var dismiss
+    private enum Pane: String, CaseIterable {
+        case general, browser, advanced, about
+
+        var icon: String {
+            switch self {
+            case .general: "gearshape"
+            case .browser: "globe"
+            case .advanced: "slider.horizontal.3"
+            case .about: "info.circle"
+            }
+        }
+    }
+
+    @State private var pane: Pane = .general
     @AppStorage("AppAppearance") private var appAppearance: String = AppAppearance.system.rawValue
     @AppStorage("DefaultOpenProfileFolder") private var defaultOpenProfileFolder: String = ""
     @State private var showFingerprintManager = false
@@ -1937,194 +1758,45 @@ struct SettingsView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            settingsHeader
+            HStack(spacing: 6) {
+                ForEach(Pane.allCases, id: \.self) { item in
+                    Button {
+                        pane = item
+                    } label: {
+                        Label(l10n.t("settings.tab." + item.rawValue), systemImage: item.icon)
+                            .font(.system(size: 13, weight: pane == item ? .semibold : .regular))
+                            .padding(.horizontal, 14)
+                            .frame(height: 34)
+                            .foregroundStyle(pane == item ? Color.accentColor : Color.secondary)
+                            .background(Color.accentColor.opacity(pane == item ? 0.11 : 0), in: Capsule())
+                            .contentShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(pane == item ? .isSelected : [])
+                }
+            }
+            .padding(.vertical, 14)
 
             ScrollView {
-                VStack(alignment: .leading, spacing: 14) {
-                    SettingsSection(title: l10n.t("settings.preferences"), systemImage: "slider.horizontal.3") {
-                        SettingsControlRow(label: l10n.t("language")) {
-                            LanguageMenu(l10n: l10n, displayTitle: l10n.language.nativeName)
-                        }
-                        SettingsDivider()
-
-                        SettingsControlRow(label: l10n.t("settings.appearance")) {
-                            Picker("", selection: $appAppearance) {
-                                ForEach(AppAppearance.allCases) { appearance in
-                                    Text(appearanceTitle(appearance)).tag(appearance.rawValue)
-                                }
-                            }
-                            .pickerStyle(.segmented)
-                            .frame(width: 230)
-                        }
-                        SettingsDivider()
-
-                        SettingsToggleRow(label: l10n.t("settings.show_advanced"), isOn: $showAdvancedDetails)
-                    }
-
-                    SettingsSection(title: l10n.t("settings.browser"), systemImage: "globe") {
-                        SettingsLineActionRow(label: l10n.t("settings.chrome_status"), value: manager.chromiumReady ? l10n.t("settings.ready") : l10n.t("settings.not_installed")) {
-                            Button {
-                                manager.openChromiumFolder()
-                            } label: {
-                                Label(l10n.t("settings.open_chrome_folder"), systemImage: "folder")
-                            }
-                        }
-                        SettingsDivider()
-                        SettingsLineActionRow(label: l10n.t("settings.chrome_version"), value: manager.chromeVersionText ?? l10n.t("settings.unknown")) {
-                            Button {
-                                showRedownloadChromeConfirm = true
-                            } label: {
-                                Label(l10n.t("settings.redownload_chrome"), systemImage: "arrow.clockwise")
-                            }
-                            .disabled(!manager.runningProfiles.isEmpty || !manager.stoppingProfiles.isEmpty || !manager.startingProfiles.isEmpty)
-                        }
-                    }
-
-                    SettingsSection(title: l10n.t("settings.data"), systemImage: "folder") {
-                        SettingsLine(label: l10n.t("settings.data_path"), value: AppPaths.supportDir.path)
-                        SettingsDivider()
-                        SettingsButtonRow {
-                            Button {
-                                manager.openSupportFolder()
-                            } label: {
-                                Label(l10n.t("settings.open_data_folder"), systemImage: "folder")
-                            }
-
-                            Button {
-                                manager.openProfilesFolder()
-                            } label: {
-                                Label(l10n.t("settings.open_profiles_folder"), systemImage: "person.crop.rectangle.stack")
-                            }
-
-                            Button {
-                                manager.copySupportPath()
-                            } label: {
-                                Label(l10n.t("settings.copy_path"), systemImage: "doc.on.doc")
-                            }
-                        }
-                    }
-
-                    SettingsSection(title: l10n.t("settings.external_links"), systemImage: "link") {
-                        SettingsControlActionRow(label: l10n.t("settings.open_to")) {
-                            if manager.config.profiles.isEmpty {
-                                Text(l10n.t("settings.unknown"))
-                                    .foregroundStyle(.secondary)
-                            } else {
-                                Picker("", selection: $defaultOpenProfileFolder) {
-                                    ForEach(manager.config.profiles) { profile in
-                                        Text(profileTitle(profile, l10n: l10n)).tag(profile.folder)
-                                    }
-                                }
-                                .pickerStyle(.menu)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                            }
-                        } action: {
-                            Button(l10n.t("settings.set_default_browser")) {
-                                manager.setAsDefaultBrowser()
-                            }
-                            .buttonStyle(AppActionButtonStyle(width: .column))
-                            .disabled(manager.config.profiles.isEmpty)
-                        }
-                    }
-
-                    SettingsSection(title: l10n.t("settings.environment_modes"), systemImage: "cpu") {
-                        Text(l10n.t("settings.environment_modes_hint"))
-                            .font(.system(size: 11))
-                            .foregroundStyle(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .padding(.vertical, 7)
-                        Divider()
-                        SettingsLineActionRow(
-                            label: l10n.t("settings.fingerprint_profiles"),
-                            value: l10n.format("settings.environment_modes_summary", collectorEnabledCount, fingerprintEnabledCount, manager.config.profiles.count)
-                        ) {
-                            Button {
-                                showFingerprintManager = true
-                            } label: {
-                                Label(l10n.t("settings.environment_modes_manage"), systemImage: "slider.horizontal.3")
-                            }
-                        }
-                    }
-
-                    SettingsSection(title: l10n.t("automation.title"), systemImage: "terminal") {
-                        SettingsLine(label: l10n.t("automation.status"), value: l10n.t(automationChecking ? "automation.checking" : automationReady ? "automation.ready" : "automation.unavailable"))
-                        SettingsDivider()
-                        SettingsLine(label: l10n.t("automation.cli"), value: manager.automationCLIPath)
-                        if !manager.automationCLIAvailable {
-                            Text(l10n.t("automation.missing"))
-                                .font(.system(size: 11)).foregroundStyle(.secondary)
-                                .fixedSize(horizontal: false, vertical: true).padding(.vertical, 7)
-                        }
-                        SettingsButtonRow {
-                            Button(l10n.t("automation.copy_cli")) { copyAutomationText(manager.automationCLIPath) }
-                                .disabled(!manager.automationCLIAvailable)
-                            Button(l10n.t("automation.copy_mcp")) { copyAutomationText(manager.automationMCPConfiguration) }
-                                .disabled(!manager.automationCLIAvailable)
-                            Button(l10n.t("automation.diagnose")) { Task { await refreshAutomation(copy: true) } }
-                                .disabled(automationChecking)
-                        }
-                        SettingsDivider()
-                        DisclosureGroup(l10n.t("automation.help")) {
-                            VStack(alignment: .leading, spacing: 8) {
-                                Text(l10n.t("automation.usage"))
-                                Text("isolator profile list\nisolator page list --profile p1")
-                                    .font(.system(.caption, design: .monospaced)).textSelection(.enabled)
-                                Text(l10n.t("automation.vision"))
-                            }
-                            .font(.system(size: 11)).foregroundStyle(.secondary)
-                            .fixedSize(horizontal: false, vertical: true).padding(.vertical, 7)
-                        }
-                        .padding(.vertical, 7)
-                        if automationCopyFailed { Text(l10n.t("automation.copy_failed")).foregroundStyle(.secondary) }
-                    }
-
-                    SettingsSection(title: l10n.t("settings.about_support"), systemImage: "questionmark.circle") {
-                        SettingsLine(label: l10n.t("settings.app_version"), value: manager.currentVersion)
-                        SettingsButtonRow {
-                            Button {
-                                updater.checkForUpdates()
-                            } label: {
-                                Label(l10n.t("menu.check_updates"), systemImage: "arrow.down.circle")
-                            }
-
-                            Button {
-                                manager.openReleasesPage()
-                            } label: {
-                                Label(l10n.t("settings.view_releases"), systemImage: "arrow.up.right.square")
-                            }
-                        }
-                        .labelStyle(.titleAndIcon)
-                        SettingsDivider()
-
-                        SettingsLine(label: l10n.t("settings.author"), value: "Lucas")
-                        SettingsDivider()
-                        SettingsLineActionRow(label: l10n.t("settings.email"), value: manager.contactEmail) {
-                            Button {
-                                manager.copyContactEmail()
-                            } label: {
-                                Label(l10n.t("settings.copy_email"), systemImage: "doc.on.doc")
-                            }
-                        }
-                        SettingsDivider()
-
-                        SettingsLineActionRow(label: l10n.t("settings.feedback_group"), value: "") {
-                            Button {
-                                manager.openIssuesPage()
-                            } label: {
-                                Label(l10n.t("settings.open_issues"), systemImage: "bubble.left.and.bubble.right")
-                            }
-                            .buttonStyle(AppActionButtonStyle(width: .column))
-                        }
+                VStack(alignment: .leading, spacing: 16) {
+                    switch pane {
+                    case .general: generalPane
+                    case .browser: browserPane
+                    case .advanced: advancedPane
+                    case .about: aboutPane
                     }
                 }
-                .padding(.horizontal, 16)
-                .padding(.vertical, 14)
+                .padding(.horizontal, 24)
+                .padding(.bottom, 24)
             }
+            .id(pane)
         }
-        .ignoresSafeArea(.container, edges: .top)
-        .background(Color(nsColor: .windowBackgroundColor))
-        .frame(width: 680, height: 720)
+        .background(WorkspaceBackground())
+        .frame(width: 660, height: 530)
         .preferredColorScheme(AppAppearance(rawValue: appAppearance)?.colorScheme)
+        .onChange(of: l10n.language) { _ in
+            NSApp.windows.first { $0.identifier == .browserIsolatorSettingsWindow }?.title = l10n.t("settings.title")
+        }
         .task { await refreshAutomation(copy: false) }
         .onAppear {
             applyAppAppearance(AppAppearance(rawValue: appAppearance) ?? .system)
@@ -2174,6 +1846,204 @@ struct SettingsView: View {
         }
     }
 
+    @ViewBuilder
+    private var generalPane: some View {
+        SettingsSection(title: l10n.t("settings.preferences"), systemImage: "slider.horizontal.3") {
+            HStack(spacing: 12) {
+                ForEach(AppAppearance.allCases) { appearance in
+                    AppearanceOption(appearance: appearance, title: appearanceTitle(appearance), selection: $appAppearance)
+                        .frame(maxWidth: .infinity)
+                }
+            }
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel(l10n.t("settings.appearance"))
+            .padding(.bottom, 12)
+            SettingsDivider()
+
+            SettingsControlRow(label: l10n.t("language")) {
+                LanguageMenu(l10n: l10n, displayTitle: l10n.language.nativeName)
+            }
+            SettingsDivider()
+
+            SettingsToggleRow(label: l10n.t("settings.show_advanced"), isOn: $showAdvancedDetails)
+        }
+
+        SettingsSection(title: l10n.t("settings.external_links"), systemImage: "link") {
+            SettingsControlRow(label: l10n.t("settings.open_to")) {
+                if manager.config.profiles.isEmpty {
+                    Text(l10n.t("settings.unknown"))
+                        .foregroundStyle(.secondary)
+                } else {
+                    Picker(l10n.t("settings.open_to"), selection: $defaultOpenProfileFolder) {
+                        ForEach(manager.config.profiles) { profile in
+                            Text(profileTitle(profile, l10n: l10n)).tag(profile.folder)
+                        }
+                    }
+                    .pickerStyle(.menu)
+                    .labelsHidden()
+                    .lineLimit(1)
+                    .frame(width: 360, alignment: .trailing)
+                }
+            }
+            SettingsDivider()
+            HStack(spacing: 16) {
+                Text(l10n.t("settings.default_hint"))
+                    .font(.system(size: 12))
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
+                Button(l10n.t("settings.set_default_browser")) {
+                    manager.setAsDefaultBrowser()
+                }
+                .buttonStyle(AppActionButtonStyle(width: .column))
+                .disabled(manager.config.profiles.isEmpty)
+            }
+            .padding(.top, 12)
+        }
+    }
+
+    @ViewBuilder
+    private var browserPane: some View {
+        SettingsSection(title: l10n.t("settings.browser"), systemImage: "globe") {
+            SettingsLineActionRow(label: l10n.t("settings.chrome_status"), value: manager.chromiumReady ? l10n.t("settings.ready") : l10n.t("settings.not_installed")) {
+                Button {
+                    manager.openChromiumFolder()
+                } label: {
+                    Label(l10n.t("settings.open_chrome_folder"), systemImage: "folder")
+                }
+            }
+            SettingsDivider()
+            SettingsLineActionRow(label: l10n.t("settings.chrome_version"), value: manager.chromeVersionText ?? l10n.t("settings.unknown")) {
+                Button {
+                    showRedownloadChromeConfirm = true
+                } label: {
+                    Label(l10n.t("settings.redownload_chrome"), systemImage: "arrow.clockwise")
+                }
+                .disabled(!manager.runningProfiles.isEmpty || !manager.stoppingProfiles.isEmpty || !manager.startingProfiles.isEmpty)
+            }
+        }
+
+        SettingsSection(title: l10n.t("settings.data"), systemImage: "folder") {
+            SettingsLine(label: l10n.t("settings.data_path"), value: AppPaths.supportDir.path)
+            SettingsDivider()
+            SettingsButtonRow {
+                Button {
+                    manager.openSupportFolder()
+                } label: {
+                    Label(l10n.t("settings.open_data_folder"), systemImage: "folder")
+                }
+
+                Button {
+                    manager.openProfilesFolder()
+                } label: {
+                    Label(l10n.t("settings.open_profiles_folder"), systemImage: "person.crop.rectangle.stack")
+                }
+
+                Button {
+                    manager.copySupportPath()
+                } label: {
+                    Label(l10n.t("settings.copy_path"), systemImage: "doc.on.doc")
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var advancedPane: some View {
+        SettingsSection(title: l10n.t("settings.environment_modes"), systemImage: "cpu") {
+            Text(l10n.t("settings.environment_modes_hint"))
+                .font(.system(size: 11))
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.vertical, 7)
+            Divider()
+            SettingsLineActionRow(
+                label: l10n.t("settings.fingerprint_profiles"),
+                value: l10n.format("settings.environment_modes_summary", collectorEnabledCount, fingerprintEnabledCount, manager.config.profiles.count)
+            ) {
+                Button {
+                    showFingerprintManager = true
+                } label: {
+                    Label(l10n.t("settings.environment_modes_manage"), systemImage: "slider.horizontal.3")
+                }
+            }
+        }
+
+        SettingsSection(title: l10n.t("automation.title"), systemImage: "terminal") {
+            SettingsLine(label: l10n.t("automation.status"), value: l10n.t(automationChecking ? "automation.checking" : automationReady ? "automation.ready" : "automation.unavailable"))
+            SettingsDivider()
+            SettingsLine(label: l10n.t("automation.cli"), value: manager.automationCLIPath)
+            if !manager.automationCLIAvailable {
+                Text(l10n.t("automation.missing"))
+                    .font(.system(size: 11)).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true).padding(.vertical, 7)
+            }
+            SettingsButtonRow {
+                Button(l10n.t("automation.copy_cli")) { copyAutomationText(manager.automationCLIPath) }
+                    .disabled(!manager.automationCLIAvailable)
+                Button(l10n.t("automation.copy_mcp")) { copyAutomationText(manager.automationMCPConfiguration) }
+                    .disabled(!manager.automationCLIAvailable)
+                Button(l10n.t("automation.diagnose")) { Task { await refreshAutomation(copy: true) } }
+                    .disabled(automationChecking)
+            }
+            SettingsDivider()
+            DisclosureGroup(l10n.t("automation.help")) {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(l10n.t("automation.usage"))
+                    Text("isolator profile list\nisolator page list --profile p1")
+                        .font(.system(.caption, design: .monospaced)).textSelection(.enabled)
+                    Text(l10n.t("automation.vision"))
+                }
+                .font(.system(size: 11)).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true).padding(.vertical, 7)
+            }
+            .padding(.vertical, 7)
+            if automationCopyFailed { Text(l10n.t("automation.copy_failed")).foregroundStyle(.secondary) }
+        }
+    }
+
+    @ViewBuilder
+    private var aboutPane: some View {
+        SettingsSection(title: l10n.t("settings.about_support"), systemImage: "questionmark.circle") {
+            SettingsLine(label: l10n.t("settings.app_version"), value: manager.currentVersion)
+            SettingsButtonRow {
+                Button {
+                    updater.checkForUpdates()
+                } label: {
+                    Label(l10n.t("menu.check_updates"), systemImage: "arrow.down.circle")
+                }
+
+                Button {
+                    manager.openReleasesPage()
+                } label: {
+                    Label(l10n.t("settings.view_releases"), systemImage: "arrow.up.right.square")
+                }
+            }
+            .labelStyle(.titleAndIcon)
+            SettingsDivider()
+
+            SettingsLine(label: l10n.t("settings.author"), value: "Lucas")
+            SettingsDivider()
+            SettingsLineActionRow(label: l10n.t("settings.email"), value: manager.contactEmail) {
+                Button {
+                    manager.copyContactEmail()
+                } label: {
+                    Label(l10n.t("settings.copy_email"), systemImage: "doc.on.doc")
+                }
+            }
+            SettingsDivider()
+
+            SettingsLineActionRow(label: l10n.t("settings.feedback_group"), value: "") {
+                Button {
+                    manager.openIssuesPage()
+                } label: {
+                    Label(l10n.t("settings.open_issues"), systemImage: "bubble.left.and.bubble.right")
+                }
+                .buttonStyle(AppActionButtonStyle(width: .column))
+            }
+        }
+    }
+
     private func normalizeDefaultOpenProfileFolder() {
         guard !manager.config.profiles.isEmpty else {
             if !defaultOpenProfileFolder.isEmpty {
@@ -2185,56 +2055,6 @@ struct SettingsView: View {
             return
         }
         defaultOpenProfileFolder = manager.config.profiles.first?.folder ?? ""
-    }
-
-    private var settingsHeader: some View {
-        HStack(spacing: 12) {
-            settingsCloseButton
-
-            Label {
-                Text(l10n.t("settings.title"))
-                    .font(.system(size: 15, weight: .semibold))
-            } icon: {
-                Image(systemName: "gearshape")
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(Color.accentColor)
-            }
-
-            Spacer()
-        }
-        .padding(.horizontal, 18)
-        .padding(.top, 10)
-        .padding(.bottom, 9)
-        .background(NavigationMaterial())
-        .overlay(alignment: .bottom) {
-            Rectangle()
-                .fill(Color.primary.opacity(0.08))
-                .frame(height: 1)
-        }
-    }
-
-    private var settingsCloseButton: some View {
-        Button {
-            if let onClose {
-                onClose()
-            } else {
-                dismiss()
-            }
-        } label: {
-            ZStack {
-                Circle()
-                    .fill(Color.red.opacity(0.9))
-                    .frame(width: 13, height: 13)
-                Image(systemName: "xmark")
-                    .font(.system(size: 7, weight: .bold))
-                    .foregroundStyle(.black.opacity(0.58))
-            }
-            .frame(width: 22, height: 22)
-            .contentShape(Circle())
-        }
-        .buttonStyle(.plain)
-        .help(l10n.t("common.close"))
-        .accessibilityLabel(l10n.t("common.close"))
     }
 
     private func appearanceTitle(_ appearance: AppAppearance) -> String {
@@ -2256,8 +2076,11 @@ struct FingerprintModeManagerView: View {
     private var searchedProfiles: [Profile] {
         let trimmed = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return manager.config.profiles }
-        return manager.config.profiles.filter {
-            profileTitle($0, l10n: l10n).localizedCaseInsensitiveContains(trimmed)
+        return manager.config.profiles.filter { profile in
+            let title = profileTitle(profile, l10n: l10n)
+            return title.localizedCaseInsensitiveContains(trimmed)
+                || (l10n.language == .zh && title.replacingOccurrences(of: "环境 ", with: "环境")
+                    .localizedCaseInsensitiveContains(trimmed))
         }
     }
 
@@ -2280,7 +2103,7 @@ struct FingerprintModeManagerView: View {
     var body: some View {
         VStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 12) {
-                Text(l10n.t("settings.environment_modes_manage_title"))
+                Label(l10n.t("settings.environment_modes_manage_title"), systemImage: "slider.horizontal.3")
                     .font(.system(size: 16, weight: .semibold))
 
                 Text(l10n.t("settings.environment_modes_manage_description"))
@@ -2435,14 +2258,15 @@ struct FingerprintModeRow: View {
                 Text(stateText)
                     .font(.system(size: 11))
                     .foregroundStyle(.secondary)
-                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 12)
             VStack(alignment: .leading, spacing: 6) {
                 Toggle(l10n.t("settings.collector_mode"), isOn: collectorBinding)
                 Toggle(l10n.t("settings.variation_mode"), isOn: fingerprintBinding)
             }
-            .toggleStyle(.checkbox)
+            .toggleStyle(.switch)
+            .controlSize(.small)
             .disabled(isLocked)
         }
         .font(.system(size: 12))
@@ -2465,21 +2289,9 @@ struct SettingsSection<Content: View>: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Label {
-                Text(title)
-            } icon: {
-                ZStack {
-                    RoundedRectangle(cornerRadius: 6, style: .continuous)
-                        .fill(Color.accentColor.opacity(0.12))
-                        .frame(width: 22, height: 22)
-                    Image(systemName: systemImage)
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(Color.accentColor)
-                }
-                .frame(width: 22, height: 22)
-            }
-            .font(.system(size: 13, weight: .semibold))
-            .foregroundStyle(.primary)
+            Label(title, systemImage: systemImage)
+                .font(.system(size: 14, weight: .semibold))
+                .padding(.leading, 4)
 
             VStack(alignment: .leading, spacing: 0) {
                 content
@@ -2502,34 +2314,11 @@ struct SettingsControlRow<Content: View>: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            SettingsRowLabel(label: label)
-            content.controlSize(.large)
-                .frame(maxWidth: SettingsMetrics.controlWidth, minHeight: DesktopControlMetrics.regularHeight, alignment: .leading)
+            Text(label)
             Spacer(minLength: 0)
+            content.controlSize(.regular)
+                .frame(minHeight: DesktopControlMetrics.regularHeight, alignment: .trailing)
         }
-        .modifier(SettingsRowSpacing())
-    }
-}
-
-struct SettingsControlActionRow<Content: View, Action: View>: View {
-    let label: String
-    let content: Content
-    let action: Action
-
-    init(label: String, @ViewBuilder content: () -> Content, @ViewBuilder action: () -> Action) {
-        self.label = label
-        self.content = content()
-        self.action = action()
-    }
-
-    var body: some View {
-        HStack(spacing: 12) {
-            SettingsRowLabel(label: label)
-            content.controlSize(.large)
-                .frame(maxWidth: .infinity, minHeight: DesktopControlMetrics.regularHeight, alignment: .leading)
-            action
-        }
-        .buttonStyle(AppActionButtonStyle(width: .column))
         .modifier(SettingsRowSpacing())
     }
 }
@@ -2540,7 +2329,7 @@ struct SettingsToggleRow: View {
 
     var body: some View {
         SettingsControlRow(label: label) {
-            Toggle("", isOn: $isOn).labelsHidden()
+            Toggle(label, isOn: $isOn).labelsHidden().toggleStyle(.switch)
         }
     }
 }
@@ -2569,7 +2358,7 @@ private struct SettingsRowLabel: View {
     let label: String
     var body: some View {
         Text(label)
-            .foregroundStyle(.secondary)
+            .foregroundStyle(.primary)
             .frame(width: SettingsMetrics.labelWidth, alignment: .leading)
             .fixedSize(horizontal: false, vertical: true)
     }
@@ -2578,9 +2367,9 @@ private struct SettingsRowLabel: View {
 private struct SettingsRowSpacing: ViewModifier {
     func body(content: Content) -> some View {
         content
-            .font(.system(size: 12))
+            .font(.system(size: 13))
             .frame(minHeight: DesktopControlMetrics.regularHeight)
-            .padding(.vertical, 6)
+            .padding(.vertical, 7)
     }
 }
 
@@ -2592,6 +2381,7 @@ struct SettingsLine: View {
         HStack(alignment: .firstTextBaseline, spacing: 12) {
             SettingsRowLabel(label: label)
             Text(value)
+                .foregroundStyle(.secondary)
                 .textSelection(.enabled)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -2615,6 +2405,7 @@ struct SettingsLineActionRow<Action: View>: View {
         HStack(spacing: 12) {
             SettingsRowLabel(label: label)
             Text(value)
+                .foregroundStyle(.secondary)
                 .textSelection(.enabled)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -2627,7 +2418,6 @@ struct SettingsLineActionRow<Action: View>: View {
 
 private enum SettingsMetrics {
     static let labelWidth: CGFloat = 124
-    static let controlWidth: CGFloat = 220
 }
 
 // MARK: - 下载视图
@@ -2636,20 +2426,28 @@ struct DownloadView: View {
     @ObservedObject var manager: BrowserManager
     @ObservedObject var l10n: Localization
 
+    private var failed: Bool {
+        if case .failed = manager.downloadState { return true }
+        return false
+    }
+
     var body: some View {
         ScrollView {
         VStack(spacing: 24) {
             Spacer()
 
-            Image(systemName: "arrow.down.circle.dotted")
-                .font(.system(size: 48))
-                .foregroundStyle(.secondary)
+            Image(systemName: failed ? "exclamationmark.triangle" : "arrow.down.circle")
+                .font(.system(size: 40, weight: .light))
+                .foregroundStyle(failed ? Color.orange : Color.accentColor)
+                .frame(width: 72, height: 72)
+                .background((failed ? Color.orange : Color.accentColor).opacity(0.09), in: Circle())
 
-            Text(l10n.t("download.title"))
+            Text(l10n.t(failed ? "download.failed" : "download.title"))
                 .font(.system(size: 22, weight: .semibold))
 
             switch manager.downloadState {
             case .fetchingInfo:
+                ProgressView().controlSize(.small)
                 Text(l10n.t("download.preparing"))
                     .font(.system(size: 13))
                     .foregroundStyle(.secondary)
@@ -2682,9 +2480,6 @@ struct DownloadView: View {
 
             case .failed(let message):
                 VStack(spacing: 12) {
-                    Text(l10n.t("download.failed"))
-                        .font(.system(size: 13, weight: .medium))
-                        .foregroundStyle(.red)
                     Text(message)
                         .font(.system(size: 12))
                         .foregroundStyle(.secondary)
@@ -2702,7 +2497,7 @@ struct DownloadView: View {
                             .font(.system(size: 12))
                             .foregroundStyle(.secondary)
                             .multilineTextAlignment(.leading)
-                            .frame(maxWidth: 280)
+                            .frame(maxWidth: 380)
                         Button(l10n.t("download.open_folder")) {
                             NSWorkspace.shared.open(AppPaths.chromiumDir)
                         }
@@ -2739,6 +2534,7 @@ struct DownloadView: View {
         .padding(32)
         .frame(maxWidth: .infinity, minHeight: 360)
         }
+        .navigationTitle(l10n.t("app.name"))
         .background(Color(nsColor: .windowBackgroundColor))
     }
 }

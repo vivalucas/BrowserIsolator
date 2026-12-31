@@ -27,7 +27,26 @@ final class ConfigStoreTests: XCTestCase {
         let second = store.load()
         XCTAssertNil(second.alert)
         XCTAssertEqual(second.config.profiles.count, 3)
+        XCTAssertTrue(second.config.profiles.allSatisfy { $0.lastUsed == nil && $0.lastOpened == nil })
         XCTAssertTrue(second.config.profiles.allSatisfy { $0.collectorDebugEnabled && !$0.fingerprintEnabled })
+    }
+
+    func testDirectoryDateOnlyFillsMissingLegacyUsage() throws {
+        for folder in ["p1", "p2", "p3"] {
+            try FileManager.default.createDirectory(at: profilesURL.appendingPathComponent(folder), withIntermediateDirectories: true)
+        }
+        let data = Data(#"{"profiles":[{"folder":"p1","lastOpened":null},{"folder":"p2"},{"folder":"p3","lastUsed":120}]}"#.utf8)
+        try data.write(to: configURL)
+        let config = store.load().config
+        XCTAssertNil(config.profiles[0].lastUsed)
+        XCTAssertNotNil(config.profiles[1].lastUsed)
+        XCTAssertNil(config.profiles[1].lastOpened)
+        XCTAssertEqual(config.profiles[2].lastUsed, Date(timeIntervalSinceReferenceDate: 120))
+        XCTAssertEqual(try Data(contentsOf: configURL), data)
+        try store.save(config)
+        let reloaded = store.load().config
+        XCTAssertNil(reloaded.profiles[0].lastUsed)
+        XCTAssertNil(reloaded.profiles[1].lastOpened)
     }
 
     func testExistingConfigIsNotRewrittenOnLoad() throws {
