@@ -35,7 +35,7 @@ BrowserIsolator 的定位很简单：做好本地浏览器环境隔离。它不�
 
 ### 方式一：下载 DMG
 
-1. 打开本仓库的 [Releases](../../releases) 页面，下载最新的 `BrowserIsolator.dmg`
+1. 打开本仓库的 [Releases](https://github.com/vivalucas/BrowserIsolator/releases) 页面，下载最新的 `BrowserIsolator.dmg`
 2. 打开 DMG，将 `BrowserIsolator.app` 拖入 Applications 文件夹
 3. 首次启动时，如果 macOS 提示“无法验证开发者”或“应用已损坏”，这是未公证应用常见的 Gatekeeper 拦截。可以执行：
 

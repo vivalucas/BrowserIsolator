@@ -36,7 +36,7 @@ If you need a Windows version, see the related project: [MoeMoeGit/ChromeIsolato
 
 ### Option 1: Download the DMG
 
-1. Open the [Releases](../../releases) page and download the latest `BrowserIsolator.dmg`
+1. Open the [Releases](https://github.com/vivalucas/BrowserIsolator/releases) page and download the latest `BrowserIsolator.dmg`
 2. Open the DMG and drag `BrowserIsolator.app` into Applications
 3. On first launch, macOS may show "cannot verify the developer" or "app is damaged". This is Gatekeeper blocking an unsigned / non-notarized app. Run:
 

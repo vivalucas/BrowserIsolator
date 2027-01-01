@@ -34,7 +34,7 @@ BrowserIsolator の目的はシンプルです。ローカルのブラウザ環�
 
 ### 方法 1：DMG をダウンロード
 
-1. [Releases](../../releases) から最新の `BrowserIsolator.dmg` をダウンロード
+1. [Releases](https://github.com/vivalucas/BrowserIsolator/releases) から最新の `BrowserIsolator.dmg` をダウンロード
 2. DMG を開き、`BrowserIsolator.app` を Applications にドラッグ
 3. 初回起動時に「開発元を確認できない」または「アプリが破損している」と表示された場合は、以下を実行してください：
 
