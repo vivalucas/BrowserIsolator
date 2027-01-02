@@ -6,9 +6,9 @@
 
 | 范围 | 入口 | 通过条件 | 限制 |
 | --- | --- | --- | --- |
-| 单元 / 契约测试 | `cd BrowserIsolator && swift test` | XCTest 全部通过 | 覆盖端口规则、Chrome 参数、新建默认模式及旧配置模式兼容 |
+| 单元 / 契约测试 | `cd BrowserIsolator && swift test` | XCTest 全部通过 | 覆盖端口规则、Chrome 参数、新建默认模式、旧配置兼容、日期显示、下载状态及三语言错误 |
 | Debug 构建 | `cd BrowserIsolator && swift build` | 编译成功 | 不等于 UI 或系统集成通过 |
-| arm64 Release | `cd BrowserIsolator && swift build -c release -Xswiftc -target -Xswiftc arm64-apple-macosx13.0` | 编译成功 | CI 在 macOS 14 执行 |
+| arm64 Release | `cd BrowserIsolator && swift build -c release -Xswiftc -target -Xswiftc arm64-apple-macosx13.0` | 编译成功 | CI 在 macos-latest 执行 |
 | 可运行应用 | 根目录 `./build.sh` | `.app` 可启动且依赖/资源完整 | 会生成本地产物，结束后按需清理 |
 | 文档 | `python3 handbook/tools/check_docs.py --strict-init` | 0 错误；提醒逐项判断 | 不验证业务事实和外网 |
 | 静态差异 | `git diff --check` | 无空白错误 | 不代替代码测试 |
@@ -32,7 +32,7 @@
 
 ## 手动回归重点
 
-涉及核心逻辑时按改动选择覆盖：首次 Chrome 下载、安装失败恢复、环境创建与编号复用、四种模式和端口冲突、启动/关闭/全部关闭/异常退出、外链进入运行中和启动中环境、配置主文件/备份/磁盘三级恢复、删除到废纸篓、三种语言、外观与窗口恢复、Sparkle 检查和重启。
+涉及核心逻辑时按改动选择覆盖：单击已选中行不启动、跨行快点不启动、双击同一行仅启动一次、上下键切换、取消添加不创建目录、关闭主窗后用 ⌘, 打开设置、首次 Chrome 下载、安装失败恢复、环境创建与编号复用、四种模式和端口冲突、启动/关闭/全部关闭/异常退出、外链进入运行中和启动中环境、配置主文件/备份/磁盘三级恢复、删除到废纸篓、三种语言、外观与窗口恢复、Sparkle 检查和重启。
 
 UI 改动需实际查看；当前 AI 自查不能称为独立代码评审。构建产物、临时日志和截图不作为永久质量记录。
 

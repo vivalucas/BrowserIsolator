@@ -6,17 +6,14 @@ enum DesktopControlMetrics {
     static let regularHeight: CGFloat = 32
     static let compactHeight: CGFloat = 28
     static let minimumActionWidth: CGFloat = 88
-    static let actionColumnWidth: CGFloat = 156
     static let cornerRadius: CGFloat = 9
     static let horizontalInset: CGFloat = 12
     static let fontSize: CGFloat = 12
 }
 
 struct AppActionButtonStyle: ButtonStyle {
-    enum Width { case content, column }
     enum Emphasis { case standard, primary }
 
-    var width: Width = .content
     var emphasis: Emphasis = .standard
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.isFocused) private var isFocused
@@ -27,8 +24,7 @@ struct AppActionButtonStyle: ButtonStyle {
             .font(.system(size: DesktopControlMetrics.fontSize, weight: .medium))
             .lineLimit(nil)
             .multilineTextAlignment(.center)
-            .frame(width: width == .column ? DesktopControlMetrics.actionColumnWidth - 2 * DesktopControlMetrics.horizontalInset : nil)
-            .fixedSize(horizontal: width == .content, vertical: true)
+            .fixedSize(horizontal: true, vertical: true)
             .padding(.horizontal, DesktopControlMetrics.horizontalInset)
             .padding(.vertical, 6)
             .frame(minWidth: DesktopControlMetrics.minimumActionWidth, minHeight: DesktopControlMetrics.regularHeight)
@@ -51,6 +47,8 @@ struct AppearanceOption: View {
     let title: String
     @Binding var selection: String
 
+    @FocusState private var focused: Bool
+    @State private var hovered = false
     private var selected: Bool { selection == appearance.rawValue }
 
     var body: some View {
@@ -79,6 +77,10 @@ struct AppearanceOption: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .focused($focused)
+        .onHover { hovered = $0 }
+        .background(Color.primary.opacity(hovered ? 0.06 : 0), in: RoundedRectangle(cornerRadius: 10))
+        .overlay(RoundedRectangle(cornerRadius: 10).stroke(focused ? Color.accentColor : .clear, lineWidth: 2))
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
@@ -191,5 +193,37 @@ struct ProfileBanner: View {
         .frame(width: 110, height: 78)
         .background(tint.gradient, in: RoundedRectangle(cornerRadius: 11))
         .overlay(RoundedRectangle(cornerRadius: 11).strokeBorder(.white.opacity(0.8)))
+    }
+}
+
+struct CopyFeedback: Identifiable {
+    let id = UUID()
+    let succeeded: Bool
+
+    @MainActor init(_ text: String) {
+        NSPasteboard.general.clearContents()
+        succeeded = NSPasteboard.general.setString(text, forType: .string)
+    }
+}
+
+extension View {
+    func copyFeedback(_ feedback: Binding<CopyFeedback?>, l10n: Localization) -> some View {
+        overlay(alignment: .bottom) {
+            if let result = feedback.wrappedValue {
+                Label(l10n.t(result.succeeded ? "common.copied" : "common.copy_failed"),
+                      systemImage: result.succeeded ? "checkmark.circle" : "exclamationmark.triangle")
+                    .foregroundStyle(result.succeeded ? Color.primary : Color.red)
+                    .padding(10)
+                    .background(.regularMaterial, in: Capsule())
+                    .padding()
+                    .allowsHitTesting(false)
+                    .task(id: result.id) {
+                        do {
+                            try await Task.sleep(for: .seconds(2))
+                            feedback.wrappedValue = nil
+                        } catch { return }
+                    }
+            }
+        }
     }
 }

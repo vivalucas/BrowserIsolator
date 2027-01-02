@@ -39,9 +39,9 @@
         </dict>
     </array>
     <key>CFBundleShortVersionString</key>
-    <string>2.2.0</string>
+    <string>2.3.0</string>
     <key>CFBundleVersion</key>
-    <string>50</string>
+    <string>51</string>
     <key>SUFeedURL</key>
     <string>https://github.com/vivalucas/BrowserIsolator/releases/latest/download/appcast.xml</string>
     <key>SUPublicEDKey</key>

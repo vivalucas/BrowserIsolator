@@ -9,10 +9,10 @@ BrowserIsolator has a narrow goal: reliable local browser profile isolation. It 
 ## Features
 
 - **Isolated profiles**: each profile uses its own Chrome data directory, keeping login state, cookies, cache, and extension settings separate
-- **Quick control**: start or close profiles from the main panel or menu bar, click a selected profile row again to start it, and close all profiles at once; closing waits for Chrome to exit so profile locks are released cleanly
-- **Profile details**: the main list focuses on name, status, and last-used time; the right-side inspector shows disk usage, profile path, run mode, actions, and advanced details. Debug ports appear only in advanced details when applicable
+- **Quick control**: start or close profiles from the main panel or menu bar, double-click a profile row to start it, and close all profiles at once; closing waits for Chrome to exit so profile locks are released cleanly
+- **Profile details**: the main list focuses on name, status, and last opened date; the right-side inspector shows disk usage, profile path, run mode, actions, and advanced details. Debug ports appear only in advanced details when applicable
 - **Remembered layout**: the main window size, position, and sidebar width are restored the next time the app opens
-- **Custom names and notes**: name a new profile immediately after creating it, rename it later, or add a short note for account, client, or workflow details
+- **Custom names and notes**: name a new profile when creating it, rename it later, or add a short note for account, client, or workflow details
 - **Safe deletion**: type `Delete` to move a profile’s data to Trash
 - **Collection enabled for new profiles**: new profiles expose a local CDP port bound to `127.0.0.1` without page script injection; existing profiles keep their settings, and collection can be disabled individually
 - **Optional Variation Mode**: enable lightweight variation per profile in Settings; enabled profiles inject stable `navigator.hardwareConcurrency` and `navigator.deviceMemory` values on next launch
@@ -115,10 +115,10 @@ Then reopen BrowserIsolator.
 
 ## Usage
 
-- **Start**: click Start on a profile row, click a selected profile row again, or use the right-side inspector; if Chrome is unavailable, the port is busy, or the profile is locked, the error appears in the inspector
+- **Start**: click Start on a profile row, double-click a profile row, or use the right-side inspector; if Chrome is unavailable, the port is busy, or the profile is locked, the error appears in the inspector
 - **Close**: click Close on a running profile; the row briefly shows Closing until Chrome exits
 - **Close all**: use the circled stop icon in the toolbar; the app waits for all profiles to exit
-- **Add**: click the plus in the toolbar or press Command-N
+- **Add**: click the plus in the toolbar or press Command-N. The name is optional. Cancel leaves no new profile
 - **Rename**: right-click a profile and choose Rename
 - **Notes**: add a short note from the inspector or the profile context menu to record account, client, or purpose
 - **Details**: select a profile and use the right-side inspector to view the profile path, run mode, errors, actions, and advanced details
@@ -129,7 +129,7 @@ Then reopen BrowserIsolator.
 - **Language**: open Settings → General or use the menu bar
 - **Menu bar**: start, close, close all profiles, change language, check updates, or open the main panel
 
-Use **Fixed Order** or **Last Opened** at the top of the profile list. Fixed Order follows profile numbers. Last Opened puts the most recently opened profile first. The app remembers your choice. Profiles with Variation Mode enabled expose their remote debugging port only in advanced details while running.
+Use **Fixed Order** or **Last Opened** at the top of the profile list. Fixed Order follows profile numbers. Last Opened puts the most recently opened profile first. The app remembers your choice and applies it within each menu bar group. Click once to select a row, then use ↑ and ↓ to change the selection. Profiles with Variation Mode enabled expose their remote debugging port only in advanced details while running.
 
 ## Data Location
 

@@ -8,8 +8,8 @@
 - 触发关系：普通 push 到 `main` 只运行 CI；推送 `v*` 标签会运行 Release workflow 并创建 GitHub Release。
 - 产物：arm64 `BrowserIsolator.dmg` 和由 Sparkle 工具签名的 `appcast.xml`。
 - 更新地址：`https://github.com/vivalucas/BrowserIsolator/releases/latest/download/appcast.xml`。
-- 当前源码版本为 2.2.0（build 50），对应发行标签 `v2.2.0`。
-- 已核对 [2.1.1 Release](https://github.com/vivalucas/BrowserIsolator/releases/tag/v2.1.1) 含 DMG 与 appcast。发行包安装与跨版本更新尚未验收。发布应用使用 ad-hoc code signing，未做 Apple 公证。
+- 当前源码版本为 2.3.0（build 51），对应发行标签 `v2.3.0`。
+- 已核对 [2.2.0 Release](https://github.com/vivalucas/BrowserIsolator/releases/tag/v2.2.0) 含 DMG 与 appcast。发行包安装与跨版本更新尚未验收。发布应用使用 ad-hoc code signing，未做 Apple 公证。
 
 ## 发布流程
 

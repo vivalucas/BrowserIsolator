@@ -42,17 +42,14 @@ final class Localization: ObservableObject {
         }
     }
 
-    private static let storageKey = "AppLanguage"
+    nonisolated private static let storageKey = "AppLanguage"
 
     init(language: AppLanguage? = nil) {
-        if let language {
-            self.language = language
-        } else if let raw = UserDefaults.standard.string(forKey: Self.storageKey),
-           let saved = AppLanguage(rawValue: raw) {
-            self.language = saved
-        } else {
-            self.language = .preferred
-        }
+        self.language = language ?? Self.currentLanguage
+    }
+
+    nonisolated static var currentLanguage: AppLanguage {
+        UserDefaults.standard.string(forKey: storageKey).flatMap(AppLanguage.init) ?? .preferred
     }
 
     func profileCount(_ count: Int) -> String {
@@ -64,6 +61,10 @@ final class Localization: ObservableObject {
     }
 
     func t(_ key: String) -> String {
+        Self.text(key, language: language)
+    }
+
+    nonisolated static func text(_ key: String, language: AppLanguage) -> String {
         Self.supplementalTranslations[language]?[key] ?? Self.translations[language]?[key] ?? Self.supplementalTranslations[.en]?[key] ?? Self.translations[.en]?[key] ?? key
     }
 
@@ -71,18 +72,30 @@ final class Localization: ObservableObject {
         String(format: t(key), locale: locale, arguments: args)
     }
 
-    private static let supplementalTranslations: [AppLanguage: [String: String]] = [
+    nonisolated private static let supplementalTranslations: [AppLanguage: [String: String]] = [
         .zh: ["details.browser_path": "浏览器程序路径",
             "settings.environment_modes": "采集与差异模式", "settings.environment_modes_hint": "新建环境默认开启采集，已有设置保持不变。采集允许本机工具连接环境；差异会调整网页读取的处理器与内存信息，仅在需要时开启。", "settings.environment_modes_summary": "采集 %d，差异 %d / 共 %d 个环境", "settings.environment_modes_manage": "管理模式", "settings.environment_modes_manage_title": "管理采集与差异模式", "settings.environment_modes_manage_description": "关闭运行中的环境后即可切换模式。批量操作只影响当前筛选结果中可修改的环境。", "settings.collector_mode": "采集模式", "settings.collector_variation_mode": "采集和差异模式", "settings.collector_enable_all": "启用采集", "settings.collector_disable_all": "关闭采集", "config_load.recovered_backup": "主配置读取失败，已从备份恢复。请检查环境和设置是否正确。", "config_load.recovered_disk": "配置与备份均不可用，已根据磁盘中的环境目录重建配置。名称、备注和模式设置可能需要重新填写。", "config_load.recovered_defaults": "配置与备份均不可用，且未找到已有环境，已恢复默认配置。", "config_load.corrupt_path": "损坏的配置已保存在：\n%@"
         ],
         .en: ["details.browser_path": "Browser executable path",
             "settings.environment_modes": "Collector & Variation Modes", "settings.environment_modes_hint": "New profiles enable collection by default; existing settings stay unchanged. Collection lets local tools connect to a profile. Variation changes the processor and memory information seen by websites; enable it only when needed.", "settings.environment_modes_summary": "Collector %d · Variation %d · Total %d", "settings.environment_modes_manage": "Manage Modes", "settings.environment_modes_manage_title": "Manage Collector & Variation Modes", "settings.environment_modes_manage_description": "Close running profiles before changing modes. Bulk actions affect only editable profiles in the current filtered results.", "settings.collector_mode": "Collector", "settings.collector_variation_mode": "Collector + Variation", "settings.collector_enable_all": "Enable collection", "settings.collector_disable_all": "Disable collection", "config_load.recovered_backup": "The main configuration could not be read and was restored from backup. Check your profiles and settings.", "config_load.recovered_disk": "Neither configuration file was usable. Profiles were rebuilt from disk; names, notes, and mode settings may need to be restored.", "config_load.recovered_defaults": "Neither configuration file was usable and no existing profiles were found. Defaults were restored.", "config_load.corrupt_path": "The damaged configuration was saved at:\n%@"
         ],
-        .ja: ["details.browser_path": "ブラウザーの実行ファイル", "settings.appearance": "外観", "settings.appearance_system": "システム", "settings.appearance_light": "ライト", "settings.appearance_dark": "ダーク", "settings.environment_modes": "収集・差異モード", "settings.environment_modes_hint": "新規環境は収集が既定で有効です。既存の設定は変わりません。収集ではローカルツールが環境に接続できます。差異はサイトに表示されるプロセッサーとメモリの情報を変更します。必要な場合のみ有効にしてください。", "settings.environment_modes_summary": "収集 %d、差異 %d / 全 %d 環境", "settings.environment_modes_manage": "モードを管理", "settings.environment_modes_manage_title": "収集・差異モードの管理", "settings.environment_modes_manage_description": "モードを変更する前に実行中の環境を閉じてください。一括操作は現在の絞り込み結果のうち変更可能な環境だけに適用されます。", "settings.collector_mode": "収集モード", "settings.collector_variation_mode": "収集・差異モード", "settings.collector_enable_all": "収集を有効にする", "settings.collector_disable_all": "収集を無効にする", "config_load.recovered_backup": "メイン設定を読み込めなかったため、バックアップから復元しました。", "config_load.recovered_disk": "設定とバックアップを使用できないため、ディスク上の環境から再構築しました。名前、メモ、モードは再設定が必要な場合があります。", "config_load.recovered_defaults": "使用可能な設定や既存環境がないため、既定値に戻しました。", "config_load.corrupt_path": "破損した設定の保存先：\n%@"],
+        .ja: ["details.browser_path": "ブラウザの実行ファイル", "settings.appearance": "外観", "settings.appearance_system": "システム", "settings.appearance_light": "ライト", "settings.appearance_dark": "ダーク", "settings.environment_modes": "収集・差異モード", "settings.environment_modes_hint": "新規環境は収集が既定で有効です。既存の設定は変わりません。収集ではローカルツールが環境に接続できます。差異はサイトに表示されるプロセッサーとメモリの情報を変更します。必要な場合のみ有効にしてください。", "settings.environment_modes_summary": "収集 %d、差異 %d / 全 %d 環境", "settings.environment_modes_manage": "モードを管理", "settings.environment_modes_manage_title": "収集・差異モードの管理", "settings.environment_modes_manage_description": "モードを変更する前に実行中の環境を閉じてください。一括操作は現在の絞り込み結果のうち変更可能な環境だけに適用されます。", "settings.collector_mode": "収集モード", "settings.collector_variation_mode": "収集・差異モード", "settings.collector_enable_all": "収集を有効にする", "settings.collector_disable_all": "収集を無効にする", "config_load.recovered_backup": "メイン設定を読み込めなかったため、バックアップから復元しました。", "config_load.recovered_disk": "設定とバックアップを使用できないため、ディスク上の環境から再構築しました。名前、メモ、モードは再設定が必要な場合があります。", "config_load.recovered_defaults": "使用可能な設定や既存環境がないため、既定値に戻しました。", "config_load.corrupt_path": "破損した設定の保存先：\n%@"],
     ]
 
-    private static let translations: [AppLanguage: [String: String]] = [
+    nonisolated private static let translations: [AppLanguage: [String: String]] = [
         .zh: [
+            "menu.new_window": "新建窗口",
+            "error.port": "无法找到可用端口（尝试范围：%d–%d）",
+            "error.download": "下载 Chrome 失败：%@",
+            "error.mime": "下载内容不是 DMG（%@）",
+            "error.mount": "无法挂载安装包",
+            "error.bundle": "安装包中找不到 Google Chrome.app",
+            "error.invalid": "Google Chrome 可执行文件不可用",
+            "error.missing": "找不到 Google Chrome 可执行文件",
+            "error.permission": "没有运行 Google Chrome 的权限",
+            "common.copied": "已复制",
+            "delete.locked": "请先关闭环境，等待关闭完成后再删除。",
+            "inspector.last_opened": "最近打开",
             "settings.tab.general": "通用",
             "profiles.single": "1 个环境",
             "profile.untitled": "未命名",
@@ -99,7 +112,6 @@ final class Localization: ObservableObject {
             "common.delete": "删除",
             "common.close": "关闭",
             "common.start": "启动",
-            "common.later": "稍后",
             "language": "语言",
             "profile.default_name": "环境 %d",
             "profile.display_name": "环境 %d · %@",
@@ -177,7 +189,7 @@ final class Localization: ObservableObject {
             "automation.help": "接入说明",
             "automation.usage": "先启动应用；用 profile list 找到环境，再用 page list 或 page open 选择页面。页面工具需要采集或差异模式的调试端口；模式需在应用内设置并重启环境。MCP 配置默认只传递文字和文件路径。",
             "automation.vision": "生成截图无需识图模型。理解截图需要模型具备识图能力，且 Agent 工具链支持图片。只有两者都支持时才启用 --vision；能力不明或曾因图片卡住时，使用文字快照和元素详情。",
-            "automation.copy_failed": "无法复制，请稍后重试。",
+            "common.copy_failed": "无法复制，请稍后重试。",
             "settings.preferences": "外观与语言",
             "settings.show_advanced": "显示高级详情",
             "settings.external_links": "外部链接",
@@ -230,21 +242,14 @@ final class Localization: ObservableObject {
             "inspector.clear_error": "清除",
             "inspector.open_profile_folder": "打开目录",
             "inspector.copy_profile_path": "复制路径",
-            "inspector.last_used": "最近使用",
-            "update.title": "检查更新",
-            "update.up_to_date": "当前已是最新版本",
-            "update.available_title": "发现新版本",
-            "update.available_message": "最新版本: %@\n当前版本: %@",
-            "update.download": "前往发布页",
-            "update.failed": "无法连接服务器，请检查网络后重试",
             "quit.title": "确认退出",
             "quit.confirm": "关闭并退出",
             "quit.message": "还有 %d 个环境正在运行，退出将自动关闭所有环境。",
             "download.title": "正在准备 Chrome",
-            "download.preparing": "准备中...",
+            "download.preparing": "准备中…",
             "download.progress": "正在下载…",
-            "download.installing": "正在安装...",
-            "download.verifying": "正在校验...",
+            "download.installing": "正在安装…",
+            "download.verifying": "正在校验…",
             "download.failed": "下载失败",
             "download.manual_title": "你也可以手动安装浏览器：",
             "download.manual_steps": "1. 下载 Chrome：https://www.google.com/chrome/\n2. 双击 dmg，将「Google Chrome.app」\n   拖入下方目标文件夹",
@@ -254,6 +259,18 @@ final class Localization: ObservableObject {
             "download.retry": "重试下载"
         ],
         .en: [
+            "menu.new_window": "New Window",
+            "error.port": "No available port in the range %d–%d.",
+            "error.download": "Chrome download failed: %@",
+            "error.mime": "Expected a DMG, received %@.",
+            "error.mount": "Could not mount the disk image.",
+            "error.bundle": "Google Chrome.app is missing from the disk image.",
+            "error.invalid": "The Google Chrome executable is unavailable.",
+            "error.missing": "The Google Chrome executable is missing.",
+            "error.permission": "Permission to run Google Chrome was denied.",
+            "common.copied": "Copied",
+            "delete.locked": "Close the profile and wait for it to stop before deleting it.",
+            "inspector.last_opened": "Last Opened",
             "settings.tab.general": "General",
             "profiles.single": "1 profile",
             "profile.untitled": "Untitled",
@@ -270,7 +287,6 @@ final class Localization: ObservableObject {
             "common.delete": "Delete",
             "common.close": "Close",
             "common.start": "Start",
-            "common.later": "Later",
             "language": "Language",
             "profile.default_name": "Profile %d",
             "profile.display_name": "Profile %d · %@",
@@ -348,7 +364,7 @@ final class Localization: ObservableObject {
             "automation.help": "Connection guide",
             "automation.usage": "Start the app, find a profile with profile list, then select a page with page list or page open. Page tools require the debug port in collection or variation mode; change the mode in the app and restart the profile. The default MCP config delivers text and file paths.",
             "automation.vision": "Taking screenshots does not require a vision model. Understanding them requires both a vision-capable model and an Agent tool chain that supports images. Enable --vision only when both support it. If support is unknown or images previously caused hangs, use text snapshots and element details.",
-            "automation.copy_failed": "Could not copy. Please try again.",
+            "common.copy_failed": "Could not copy. Please try again.",
             "settings.preferences": "Appearance & Language",
             "settings.show_advanced": "Show advanced details",
             "settings.external_links": "External Links",
@@ -401,21 +417,14 @@ final class Localization: ObservableObject {
             "inspector.clear_error": "Clear",
             "inspector.open_profile_folder": "Open Folder",
             "inspector.copy_profile_path": "Copy Path",
-            "inspector.last_used": "Last Used",
-            "update.title": "Check for Updates",
-            "update.up_to_date": "You are already on the latest version",
-            "update.available_title": "New Version Available",
-            "update.available_message": "Latest: %@\nCurrent: %@",
-            "update.download": "Open Releases",
-            "update.failed": "Could not connect to the server. Check your network and try again.",
             "quit.title": "Confirm Quit",
             "quit.confirm": "Close and Quit",
             "quit.message": "%d profiles are still running. Quitting will close them all.",
             "download.title": "Preparing Chrome",
-            "download.preparing": "Preparing...",
+            "download.preparing": "Preparing…",
             "download.progress": "Downloading…",
-            "download.installing": "Installing...",
-            "download.verifying": "Verifying...",
+            "download.installing": "Installing…",
+            "download.verifying": "Verifying…",
             "download.failed": "Download failed",
             "download.manual_title": "You can also install the browser manually:",
             "download.manual_steps": "1. Download Chrome: https://www.google.com/chrome/\n2. Open the DMG and move \"Google Chrome.app\"\n   into the target folder below",
@@ -425,6 +434,18 @@ final class Localization: ObservableObject {
             "download.retry": "Retry Download"
         ],
         .ja: [
+            "menu.new_window": "新規ウインドウ",
+            "error.port": "%d～%d の範囲に空きポートがありません。",
+            "error.download": "Chrome のダウンロードに失敗しました：%@",
+            "error.mime": "ダウンロードしたファイルは DMG ではありません（%@）。",
+            "error.mount": "ディスクイメージをマウントできませんでした。",
+            "error.bundle": "ディスクイメージに Google Chrome.app がありません。",
+            "error.invalid": "Google Chrome の実行ファイルを使用できません。",
+            "error.missing": "Google Chrome の実行ファイルが見つかりません。",
+            "error.permission": "Google Chrome の実行権限がありません。",
+            "common.copied": "コピーしました",
+            "delete.locked": "環境が終了してから削除してください。",
+            "inspector.last_opened": "最終起動日",
             "settings.tab.general": "一般",
             "profiles.single": "環境 1 件",
             "profile.untitled": "名称未設定",
@@ -441,7 +462,6 @@ final class Localization: ObservableObject {
             "common.delete": "削除",
             "common.close": "閉じる",
             "common.start": "起動",
-            "common.later": "後で",
             "language": "言語",
             "profile.default_name": "環境%d",
             "profile.display_name": "環境%d · %@",
@@ -519,20 +539,20 @@ final class Localization: ObservableObject {
             "automation.help": "接続ガイド",
             "automation.usage": "アプリを起動し、profile list で環境を選び、page list または page open でページを指定します。ページツールには収集・差異モードのデバッグポートが必要です。アプリでモードを設定し、環境を再起動してください。既定の MCP 設定はテキストとファイルパスを返します。",
             "automation.vision": "スクリーンショットの生成に画像認識モデルは不要です。画像の理解には、画像認識モデルと画像対応の Agent ツールチェーンの両方が必要です。両方が対応する場合だけ --vision を有効にしてください。不明な場合や画像で停止したことがある場合は、テキストのスナップショットと要素の詳細を使ってください。",
-            "automation.copy_failed": "コピーできませんでした。再試行してください。",
+            "common.copy_failed": "コピーできませんでした。再試行してください。",
             "settings.preferences": "外観と言語",
             "settings.show_advanced": "詳細情報を表示",
             "settings.external_links": "外部リンク",
             "settings.open_to": "開き先",
             "settings.set_default_browser": "既定ブラウザに設定",
-            "settings.fingerprint_mode": "差分モード",
+            "settings.fingerprint_mode": "差異モード",
             "settings.fingerprint_profiles": "環境",
-            "settings.fingerprint_hint": "オフでは基本モード。オンにすると次回起動時に差分モードになり、デバッグポートと navigator 注入を有効化します",
+            "settings.fingerprint_hint": "オフでは基本モード。オンにすると次回起動時に差異モードになり、デバッグポートと navigator 注入を有効化します",
             "settings.fingerprint_locked": "実行中の環境は閉じてから変更してください",
             "settings.fingerprint_summary": "%d / %d 個の環境で有効",
-            "settings.fingerprint_manage": "差分モードを管理",
-            "settings.fingerprint_manage_title": "差分モードを管理",
-            "settings.fingerprint_manage_description": "差分モードは次回起動時にデバッグポートを有効にし、hardwareConcurrency/deviceMemory を注入します。実行中の環境は閉じてから変更してください。",
+            "settings.fingerprint_manage": "差異モードを管理",
+            "settings.fingerprint_manage_title": "差異モードを管理",
+            "settings.fingerprint_manage_description": "差異モードは次回起動時にデバッグポートを有効にし、hardwareConcurrency/deviceMemory を注入します。実行中の環境は閉じてから変更してください。",
             "settings.fingerprint_search_placeholder": "環境を検索",
             "settings.fingerprint_editable_only": "編集可能な環境のみ表示",
             "settings.fingerprint_empty_profiles": "環境がありません",
@@ -543,7 +563,7 @@ final class Localization: ObservableObject {
             "settings.fingerprint_locked_stopping": "終了中です。停止後に変更できます",
             "settings.fingerprint_editable_status": "変更可能、現在は%@",
             "settings.basic_mode": "基本モード",
-            "settings.variation_mode": "差分モード",
+            "settings.variation_mode": "差異モード",
             "settings.about_support": "情報とサポート",
             "settings.version_group": "バージョンと更新",
             "settings.author_group": "作者",
@@ -568,21 +588,14 @@ final class Localization: ObservableObject {
             "inspector.clear_error": "クリア",
             "inspector.open_profile_folder": "フォルダを開く",
             "inspector.copy_profile_path": "パスをコピー",
-            "inspector.last_used": "最終使用",
-            "update.title": "アップデート確認",
-            "update.up_to_date": "現在のバージョンは最新です",
-            "update.available_title": "新しいバージョンがあります",
-            "update.available_message": "最新: %@\n現在: %@",
-            "update.download": "リリースページへ",
-            "update.failed": "サーバーに接続できません。ネットワークを確認してください。",
             "quit.title": "終了の確認",
             "quit.confirm": "閉じて終了",
             "quit.message": "%d 個の環境が実行中です。終了するとすべて閉じます。",
             "download.title": "Chrome を準備中",
-            "download.preparing": "準備中...",
+            "download.preparing": "準備中…",
             "download.progress": "ダウンロード中…",
-            "download.installing": "インストール中...",
-            "download.verifying": "検証中...",
+            "download.installing": "インストール中…",
+            "download.verifying": "検証中…",
             "download.failed": "ダウンロード失敗",
             "download.manual_title": "手動でブラウザをインストールすることもできます：",
             "download.manual_steps": "1. Chrome をダウンロード：https://www.google.com/chrome/\n2. DMG を開き、「Google Chrome.app」を\n   下の対象フォルダへ移動",

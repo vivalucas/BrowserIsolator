@@ -33,3 +33,49 @@ final class ProfilePresentationTests: XCTestCase {
         XCTAssertEqual(Localization(language: .ja).profileCount(1), "環境 1 件")
     }
 }
+
+extension ProfilePresentationTests {
+    @MainActor
+    func testLastOpenedUsesCalendarDaysAcrossMidnightAndDaylightSaving() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try XCTUnwrap(TimeZone(identifier: "America/Los_Angeles"))
+        func date(_ day: Int, _ hour: Int) throws -> Date {
+            try XCTUnwrap(calendar.date(from: DateComponents(year: 2026, month: 3, day: day, hour: hour)))
+        }
+        let now = try date(9, 9)
+        let en = Localization(language: .en)
+        func display(_ date: Date?) -> String? {
+            formatLastOpened(date, l10n: en, now: now, calendar: calendar)
+        }
+        XCTAssertNil(display(nil))
+        XCTAssertEqual(try display(date(7, 23)), "2 days ago")
+        XCTAssertEqual(try display(date(8, 23)), "Yesterday")
+        XCTAssertEqual(try display(date(9, 0)), "Today")
+        XCTAssertEqual(try display(date(10, 12)), "Today")
+        XCTAssertEqual(try display(date(3, 23)), "6 days ago")
+        XCTAssertEqual(try display(date(2, 23)), "3/2")
+    }
+
+    func testDownloadBlocksReinstallationDuringEveryActivePhase() {
+        let phases: [DownloadState] = [.fetchingInfo, .downloading(progress: 0.5), .extracting, .verifying]
+        XCTAssertTrue(phases.allSatisfy(\.isActive))
+        XCTAssertFalse(DownloadState.failed("test").isActive)
+        XCTAssertFalse(DownloadState.idle.isActive)
+    }
+
+    func testBrowserErrorsAreTranslatedAndKeepDiagnostics() {
+        let errors: [BrowserError] = [
+            .noAvailablePort(preferred: 41001, range: 10), .downloadFailed("HTTP 404"),
+            .unexpectedContent("text/html"), .mountFailed, .missingBundle,
+            .invalidExecutable, .missingExecutable, .permissionDenied
+        ]
+        for error in errors {
+            let messages = AppLanguage.allCases.map { error.message(language: $0) }
+            XCTAssertEqual(Set(messages).count, AppLanguage.allCases.count)
+            XCTAssertFalse(messages.contains { $0.hasPrefix("error.") || $0.contains("%@") })
+        }
+        XCTAssertTrue(errors[0].message(language: .en).contains("41001–41010"))
+        XCTAssertTrue(errors[1].message(language: .ja).contains("HTTP 404"))
+        XCTAssertTrue(errors[2].message(language: .zh).contains("text/html"))
+    }
+}

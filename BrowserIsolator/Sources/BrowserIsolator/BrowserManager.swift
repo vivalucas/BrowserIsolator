@@ -13,23 +13,37 @@ enum DownloadState: Equatable {
     case extracting
     case verifying
     case failed(String)
+
+    var isActive: Bool {
+        switch self {
+        case .idle, .failed: false
+        case .fetchingInfo, .downloading, .extracting, .verifying: true
+        }
+    }
 }
 
 // MARK: - 浏览器错误
 
 enum BrowserError: LocalizedError {
     case noAvailablePort(preferred: Int, range: Int)
-    case chromiumNotReady(String)
     case downloadFailed(String)
+    case unexpectedContent(String)
+    case mountFailed, missingBundle, invalidExecutable, missingExecutable, permissionDenied
 
-    var errorDescription: String? {
+    var errorDescription: String? { message(language: Localization.currentLanguage) }
+
+    func message(language: AppLanguage) -> String {
+        func text(_ key: String) -> String { Localization.text(key, language: language) }
         switch self {
         case .noAvailablePort(let preferred, let range):
-            return "无法找到可用端口（尝试范围：\(preferred)-\(preferred + range - 1)）"
-        case .chromiumNotReady(let reason):
-            return "浏览器不可用：\(reason)"
-        case .downloadFailed(let reason):
-            return "下载浏览器失败：\(reason)"
+            return String(format: text("error.port"), preferred, preferred + range - 1)
+        case .downloadFailed(let reason): return String(format: text("error.download"), reason)
+        case .unexpectedContent(let mime): return String(format: text("error.mime"), mime)
+        case .mountFailed: return text("error.mount")
+        case .missingBundle: return text("error.bundle")
+        case .invalidExecutable: return text("error.invalid")
+        case .missingExecutable: return text("error.missing")
+        case .permissionDenied: return text("error.permission")
         }
     }
 }
@@ -89,7 +103,6 @@ class BrowserManager: ObservableObject {
     private let releasesURL = "https://github.com/vivalucas/BrowserIsolator/releases"
     private let issuesURL = "https://github.com/vivalucas/BrowserIsolator/issues"
     let contactEmail = "lucas6.zju@vip.163.com"
-    private let latestReleaseAPI = "https://api.github.com/repos/vivalucas/BrowserIsolator/releases/latest"
     private static let defaultOpenProfileFolderKey = "DefaultOpenProfileFolder"
 
     @Published var profileSizes: [String: Int64] = [:]
@@ -99,23 +112,7 @@ class BrowserManager: ObservableObject {
     private var profileScanGeneration: UInt64 = 0
 
 
-    @Published var updateAlert: UpdateAlert?
-    @Published var showQuitConfirm: Bool = false
     @Published var externalLinkAlert: ExternalLinkAlert?
-
-    enum UpdateAlert: Identifiable {
-        case upToDate
-        case updateAvailable(latest: String)
-        case checkFailed
-
-        var id: String {
-            switch self {
-            case .upToDate: return "upToDate"
-            case .updateAvailable(let v): return "update-\(v)"
-            case .checkFailed: return "checkFailed"
-            }
-        }
-    }
 
     struct ExternalLinkAlert: Identifiable {
         enum Kind {
@@ -494,9 +491,10 @@ class BrowserManager: ObservableObject {
     // MARK: - Profile 管理
 
     @discardableResult
-    func addProfile() -> Profile {
+    func addProfile(name: String) -> Profile {
         let folder = "p\(nextAvailableProfileNumber())"
-        let profile = Profile.newEnvironment(folder: folder)
+        var profile = Profile.newEnvironment(folder: folder)
+        profile.displayName = name.trimmingCharacters(in: .whitespacesAndNewlines)
         config.profiles.append(profile)
         let dir = AppPaths.profilesDir.appendingPathComponent(folder)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -631,38 +629,6 @@ class BrowserManager: ObservableObject {
         saveConfig()
     }
 
-    // MARK: - 检查更新
-
-    func checkForUpdates() {
-        Task {
-            do {
-                guard let url = URL(string: latestReleaseAPI) else { throw URLError(.badURL) }
-                var request = URLRequest(url: url)
-                request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
-                let (data, response) = try await URLSession.shared.data(for: request)
-                guard let httpResponse = response as? HTTPURLResponse else {
-                    throw URLError(.badServerResponse)
-                }
-                guard httpResponse.statusCode == 200 else {
-                    throw URLError(.init(rawValue: httpResponse.statusCode))
-                }
-                let json = try JSONSerialization.jsonObject(with: data) as? [String: Any]
-                guard let latestTag = json?["tag_name"] as? String else {
-                    throw URLError(.cannotParseResponse)
-                }
-                let latest = latestTag.hasPrefix("v") ? String(latestTag.dropFirst()) : latestTag
-                if latest.compare(currentVersion, options: .numeric) == .orderedDescending {
-                    updateAlert = .updateAvailable(latest: latestTag)
-                } else {
-                    updateAlert = .upToDate
-                }
-            } catch {
-                updateAlert = .checkFailed
-                print("[BrowserIsolator] 检查更新失败: \(error)")
-            }
-        }
-    }
-
     func openReleasesPage() {
         if let url = URL(string: releasesURL) {
             NSWorkspace.shared.open(url)
@@ -708,11 +674,6 @@ class BrowserManager: ObservableObject {
         }
     }
 
-    func copyContactEmail() {
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(contactEmail, forType: .string)
-    }
-
     func copyExternalLink(_ url: URL) {
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(url.absoluteString, forType: .string)
@@ -721,12 +682,7 @@ class BrowserManager: ObservableObject {
     // MARK: - 下载浏览器
 
     func downloadChromium() {
-        // 防止并发下载
-        if case .downloading = downloadState { return }
-        if case .extracting = downloadState { return }
-        if case .verifying = downloadState { return }
-        if case .fetchingInfo = downloadState { return }
-
+        guard !downloadState.isActive else { return }
         downloadState = .fetchingInfo
 
         Task {
@@ -754,11 +710,15 @@ class BrowserManager: ObservableObject {
         }
     }
 
+    var canReinstallChromium: Bool {
+        !downloadState.isActive && runningProfiles.isEmpty && stoppingProfiles.isEmpty && startingProfiles.isEmpty
+    }
+
     func reinstallChromium() {
-        guard runningProfiles.isEmpty, stoppingProfiles.isEmpty, startingProfiles.isEmpty else { return }
+        guard canReinstallChromium else { return }
+        chromiumReady = false
         do {
             try FileManager.default.createDirectory(at: AppPaths.chromiumDir, withIntermediateDirectories: true)
-            chromiumReady = false
             downloadChromium()
         } catch {
             downloadState = .failed(error.localizedDescription)
@@ -781,11 +741,6 @@ class BrowserManager: ObservableObject {
 
     func openChromiumFolder() {
         NSWorkspace.shared.open(AppPaths.chromiumDir)
-    }
-
-    func copySupportPath() {
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(AppPaths.supportDir.path, forType: .string)
     }
 
     // MARK: - 下载私有方法
@@ -811,7 +766,7 @@ class BrowserManager: ObservableObject {
                 if let mimeType = response?.mimeType,
                    !mimeType.localizedCaseInsensitiveContains("diskimage"),
                    !mimeType.localizedCaseInsensitiveContains("octet-stream") {
-                    continuation.resume(throwing: BrowserError.downloadFailed("返回内容不是 DMG（\(mimeType)）"))
+                    continuation.resume(throwing: BrowserError.unexpectedContent(mimeType))
                     return
                 }
                 do {
@@ -827,7 +782,11 @@ class BrowserManager: ObservableObject {
             let observation = task.progress.observe(\.fractionCompleted) { [weak self] progress, _ in
                 let fraction = progress.fractionCompleted
                 Task { @MainActor in
-                    self?.downloadState = .downloading(progress: fraction)
+                    guard let self else { return }
+                    switch self.downloadState {
+                    case .fetchingInfo, .downloading: self.downloadState = .downloading(progress: fraction)
+                    default: break
+                    }
                 }
             }
             objc_setAssociatedObject(task, "obs", observation, .OBJC_ASSOCIATION_RETAIN)
@@ -852,9 +811,7 @@ class BrowserManager: ObservableObject {
         mountProcess.waitUntilExit()
 
         guard mountProcess.terminationStatus == 0 else {
-            throw NSError(domain: "BrowserIsolator", code: 4, userInfo: [
-                NSLocalizedDescriptionKey: "挂载安装包失败"
-            ])
+            throw BrowserError.mountFailed
         }
 
         defer {
@@ -870,9 +827,7 @@ class BrowserManager: ObservableObject {
 
         let sourceApp = mountPoint.appendingPathComponent("Google Chrome.app")
         guard fm.fileExists(atPath: sourceApp.path) else {
-            throw NSError(domain: "BrowserIsolator", code: 5, userInfo: [
-                NSLocalizedDescriptionKey: "安装包中找不到 Google Chrome.app"
-            ])
+            throw BrowserError.missingBundle
         }
 
         // 直接从挂载点安装到目标目录
@@ -898,7 +853,7 @@ class BrowserManager: ObservableObject {
 
             let executable = targetApp.appendingPathComponent("Contents/MacOS/Google Chrome")
             guard fm.isExecutableFile(atPath: executable.path) else {
-                throw BrowserError.chromiumNotReady("Google Chrome 可执行文件不可用")
+                throw BrowserError.invalidExecutable
             }
             // 安装成功，删除备份
             try? fm.removeItem(at: backupDir)
@@ -920,10 +875,10 @@ class BrowserManager: ObservableObject {
         let path = chromiumExePath
         let fm = FileManager.default
         guard fm.fileExists(atPath: path) else {
-            throw BrowserError.chromiumNotReady("找不到 Google Chrome 可执行文件")
+            throw BrowserError.missingExecutable
         }
         guard fm.isExecutableFile(atPath: path) else {
-            throw BrowserError.chromiumNotReady("Google Chrome 可执行文件没有执行权限")
+            throw BrowserError.permissionDenied
         }
     }
 

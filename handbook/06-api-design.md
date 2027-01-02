@@ -8,7 +8,7 @@
 | 模式首选端口 | `preferredDebugPort` | BrowserManager / 兼容契约测试 | 稳定 |
 | CDP target 查询与 WebSocket | `FingerprintInjector.swift` | 差异模式 | 稳定，失败降级 |
 | 外部 http/https URL | `CFBundleURLTypes`、`AppDelegate.application(_:open:)` | macOS Launch Services | 稳定 |
-| GitHub 最新 Release API | `BrowserManager.checkForUpdates` | 设置和菜单栏的检查入口 | 公开、无认证 |
+| 应用内检查更新 | `SparkleUpdater.checkForUpdates` | 设置和菜单栏 | 由 Sparkle 处理检查及提示 |
 | Sparkle appcast | `Info.plist` 的 `SUFeedURL` / `SUPublicEDKey` | Sparkle | 稳定、EdDSA 校验 |
 | Chrome 下载 | `chromeDownloadURL` | BrowserManager | 官方 HTTPS DMG |
 
